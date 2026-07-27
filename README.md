@@ -1,0 +1,262 @@
+# Project Nebula 🚀
+
+> Automate ML model deployment with Docker, Kubernetes, CI/CD, and monitoring — a self-scaling MLOps platform.
+
+---
+
+## Architecture Overview
+
+```mermaid
+graph TB
+    subgraph "GitHub"
+        GH[GitHub Repository]
+        GA[GitHub Actions CI/CD]
+    end
+
+    subgraph "Docker Registry"
+        DR[(ghcr.io / Docker Hub)]
+    end
+
+    subgraph "Kubernetes Cluster"
+        ING[NGINX Ingress]
+        SVC[Service]
+        HPA[Horizontal Pod Autoscaler]
+        POD1[Pod: FastAPI App]
+        POD2[Pod: FastAPI App]
+        PODN[Pod: FastAPI App ...]
+        REDIS[(Redis - Cache)]
+        PG[(PostgreSQL - Logs)]
+    end
+
+    subgraph "Monitoring Stack"
+        PM[Prometheus]
+        GF[Grafana Dashboard]
+    end
+
+    USER[Client / User]
+
+    USER -->|REST Request| ING
+    ING --> SVC
+    SVC --> POD1
+    SVC --> POD2
+    SVC --> PODN
+
+    POD1 --> REDIS
+    POD1 --> PG
+    POD1 -->|metrics| PM
+
+    PM --> GF
+    HPA -.->|scale| POD2
+    HPA -.->|scale| PODN
+
+    GH -->|push| GA
+    GA -->|test & build| DR
+    DR -->|pull| POD1
+    DR -->|pull| POD2
+    DR -->|pull| PODN
+```
+
+---
+
+## Pipeline Flow
+
+```mermaid
+graph LR
+    DEV[Developer Push] --> LINT[Lint / Type Check]
+    LINT --> TEST[Run Tests]
+    TEST --> BUILD[Docker Build]
+    BUILD --> PUSH[Push to Registry]
+    PUSH --> DEPLOY[Helm Upgrade]
+    DEPLOY --> K8S[Kubernetes]
+    K8S --> MONITOR[Prometheus + Grafana]
+
+    style DEV fill:#4a9eff,color:#fff
+    style K8S fill:#326ce5,color:#fff
+    style MONITOR fill:#e6522c,color:#fff
+```
+
+---
+
+## Request Lifecycle
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant I as NGINX Ingress
+    participant A as FastAPI App
+    participant R as Redis
+    participant P as PostgreSQL
+    participant M as Prometheus
+
+    C->>I: POST /predict
+    I->>A: Forward request
+    A->>R: Check cache (sha256(input))
+    alt Cache Hit
+        R-->>A: Return cached prediction
+    else Cache Miss
+        A->>A: Load model & predict
+        A->>R: Store result in cache
+        A->>P: Log prediction (version, input, output, latency)
+    end
+    A-->>C: Return prediction
+    A->>M: Update metrics (latency, count, cache hit ratio)
+```
+
+---
+
+## Component Stack
+
+| Layer | Technology | Role |
+|-------|------------|------|
+| **API** | FastAPI (Python 3.11) | Model serving via REST |
+| **Containerization** | Docker | Reproducible environments |
+| **Orchestration** | Kubernetes + HPA | Autoscaling, zero-downtime deploys |
+| **Packaging** | Helm | Deploy as a single chart |
+| **CI/CD** | GitHub Actions | Automated test → build → deploy |
+| **Caching** | Redis | Reduce compute on repeated requests |
+| **Logging** | PostgreSQL | Prediction audit trail and version tracking |
+| **Monitoring** | Prometheus + Grafana | Real-time observability dashboards |
+
+---
+
+## Project Structure
+
+```
+Nebula/
+├── app/                    # FastAPI application
+│   ├── api/               # Route handlers
+│   ├── core/              # Config, model loading, registry
+│   ├── schemas/           # Pydantic models
+│   ├── services/          # Redis cache, PostgreSQL logger
+│   └── monitoring/        # Prometheus metrics
+├── model/                 # Training script + artifacts
+├── tests/                 # Test suite
+├── docker/                # Dockerfile
+├── helm/                  # Kubernetes Helm chart
+├── prometheus/            # Prometheus config
+├── grafana/               # Grafana dashboards
+└── .github/workflows/     # CI/CD pipeline
+```
+
+---
+
+## Quick Start
+
+### Prerequisites
+
+- Python 3.11+
+- Docker & Docker Compose
+- Kubernetes cluster (minikube/kind for local)
+- Helm 3+
+- kubectl
+
+### Local Development (Standalone)
+
+```bash
+# Install dependencies
+pip install -e ".[dev]"
+
+# Train the example model
+python model/train.py
+
+# Run the app
+uvicorn app.main:app --reload --port 8000
+```
+
+### Local Development (Full Stack)
+
+```bash
+# Start all services
+docker compose up
+
+# App at http://localhost:8000
+# Prometheus at http://localhost:9090
+# Grafana at http://localhost:3000
+```
+
+### Deploy to Kubernetes
+
+```bash
+# Package and deploy with Helm
+helm install nebula ./helm
+
+# Or upgrade
+helm upgrade nebula ./helm
+```
+
+---
+
+## API Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/health` | Health check |
+| `GET` | `/ready` | Readiness probe |
+| `POST` | `/predict` | Run model inference |
+| `GET` | `/models` | List available model versions |
+| `POST` | `/models/activate` | Switch active model version |
+| `GET` | `/metrics` | Prometheus metrics |
+
+---
+
+## Monitoring
+
+### Key Metrics
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `nebula_requests_total` | Counter | Total prediction requests |
+| `nebula_request_duration_seconds` | Histogram | Request latency distribution |
+| `nebula_cache_hits_total` | Counter | Cache hit count |
+| `nebula_cache_misses_total` | Counter | Cache miss count |
+| `nebula_cache_hit_ratio` | Gauge | Current cache hit ratio |
+| `nebula_predictions_by_version` | Counter | Predictions per model version |
+
+### Grafana Dashboard Panels
+
+- Request Rate (RPS)
+- Latency p50 / p95 / p99
+- Cache Hit Ratio
+- Prediction Distribution by Model Version
+- Pod CPU / Memory Usage
+- HPA Replica Count
+
+---
+
+## CI/CD Pipeline
+
+```mermaid
+graph TD
+    PUSH[git push] --> LINT[Job: lint]
+    PUSH --> TEST[Job: test]
+    LINT --> BUILD[Job: build & push]
+    TEST --> BUILD
+    BUILD --> STAGING[Deploy to Staging]
+    STAGING --> APPROVAL{Manual Approval}
+    APPROVAL -->|Approved| PROD[Deploy to Production]
+    APPROVAL -->|Rejected| STOP[🚫 Stop]
+
+    style PROD fill:#28a745,color:#fff
+    style STOP fill:#dc3545,color:#fff
+```
+
+---
+
+## Literature Survey Summary
+
+| Paper | Key Insight | Relevance |
+|-------|-------------|-----------|
+| Augustyn et al. (2024) — HPA Tuning | Statistical method for better HPA thresholds | Informs our multi-metric HPA configuration |
+| MLOps Integration (2024) | CI/CD + version control for ML pipelines | Directly maps to our GitHub Actions pipeline |
+| Zarour et al. (2025) — MLOps Best Practices | 9 key MLOps practices, maturity models | Validates our feature set (automation, monitoring, collaboration) |
+
+---
+
+## Future Work
+
+- [ ] Canary deployments (gradual traffic shifting)
+- [ ] Model drift detection (data distribution monitoring)
+- [ ] A/B testing between model versions
+- [ ] Automated model retraining trigger
+- [ ] Webhook-based model update notifications
+- [ ] Multi-model serving (deploy >1 model per cluster)
