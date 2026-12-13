@@ -135,7 +135,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     try:
         import asyncpg
 
-        @app.exception_handler(asyncpg.PostgresError)
+        @app.exception_handler((asyncpg.PostgresError, OSError))
         async def _database_unavailable(request: Request, exc: Exception) -> JSONResponse:
             """Database hiccups are infrastructure, not a 500 in our code."""
             logging.getLogger(__name__).warning("Database unavailable: %s", exc)
