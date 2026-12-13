@@ -7,9 +7,9 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from app import __version__
 from app.api.admin import router as admin_router
@@ -131,6 +131,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.include_router(predict_router)
     app.include_router(admin_router)
+
+    try:
+        import asyncpg
+
+        @app.exception_handler(asyncpg.PostgresError)
+        async def _database_unavailable(request: Request, exc: Exception) -> JSONResponse:
+            """Database hiccups are infrastructure, not a 500 in our code."""
+            logging.getLogger(__name__).warning("Database unavailable: %s", exc)
+            return JSONResponse(
+                status_code=503, content={"detail": "Database unavailable; retry shortly"}
+            )
+
+    except ImportError:  # pragma: no cover - asyncpg is a declared dependency
+        pass
 
     @app.get("/admin", include_in_schema=False)
     async def admin_ui() -> FileResponse:
