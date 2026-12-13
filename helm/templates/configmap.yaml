@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "nebula.fullname" . }}-config
+  labels:
+    {{- include "nebula.labels" . | nindent 4 }}
+data:
+  CACHE_TTL_SECONDS: {{ .Values.config.cacheTtlSeconds | quote }}
+  LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  MODEL_ARTIFACTS_DIR: "/srv/nebula/model/artifacts"

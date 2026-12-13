@@ -1,0 +1,12 @@
+.git
+.venv
+__pycache__
+*.pyc
+*.bak
+*.pptx
+docs
+tests
+helm
+.github
+.astrivya
+.kilo
