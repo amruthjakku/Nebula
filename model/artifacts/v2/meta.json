@@ -1,0 +1,17 @@
+{
+  "version": "v2",
+  "accuracy": 1.0,
+  "artifact_path": "v2/model.joblib",
+  "params": {
+    "n_estimators": "200",
+    "random_state": "42",
+    "max_depth": "None"
+  },
+  "feature_names": [
+    "sepal length (cm)",
+    "sepal width (cm)",
+    "petal length (cm)",
+    "petal width (cm)"
+  ],
+  "trained_at": "2026-12-10T12:22:29.002996+00:00"
+}

@@ -22,6 +22,7 @@ class CacheClient(Protocol):
 
     async def get(self, key: str) -> dict | None: ...
     async def set(self, key: str, value: dict, ttl_seconds: int) -> None: ...
+    async def incr(self, key: str, ttl_seconds: int) -> int: ...
     async def clear(self) -> int: ...
     async def ping(self) -> bool: ...
 
@@ -40,6 +41,15 @@ class InMemoryCache:
 
     def __init__(self):
         self._store: dict[str, tuple[dict, float]] = {}
+        self._counters: dict[str, tuple[int, float]] = {}
+
+    async def incr(self, key: str, ttl_seconds: int) -> int:
+        count, expires_at = self._counters.get(key, (0, 0.0))
+        if time.monotonic() >= expires_at:
+            count, expires_at = 0, time.monotonic() + ttl_seconds
+        count += 1
+        self._counters[key] = (count, expires_at)
+        return count
 
     async def get(self, key: str) -> dict | None:
         item = self._store.get(key)
@@ -82,6 +92,17 @@ class RedisCache:
             await self._client.setex(key, ttl_seconds, json.dumps(value))
         except Exception:
             logger.warning("Redis SET failed; continuing without caching", exc_info=True)
+
+    async def incr(self, key: str, ttl_seconds: int) -> int:
+        try:
+            async with self._client.pipeline(transaction=True) as pipe:
+                pipe.incr(key)
+                pipe.expire(key, ttl_seconds)
+                count, _ = await pipe.execute()
+            return int(count)
+        except Exception:
+            logger.warning("Redis INCR failed; rate limiting degraded", exc_info=True)
+            return 0
 
     async def clear(self) -> int:
         try:

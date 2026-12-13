@@ -26,6 +26,11 @@ class ModelVersion:
     artifact_path: str
     accuracy: float | None = None
     is_active: bool = False
+    dataset_name: str | None = None
+    dataset_hash: str | None = None
+    git_sha: str | None = None
+    params: dict | None = None
+    baseline: dict | None = None
 
 
 class ModelRegistry:
@@ -54,6 +59,11 @@ class ModelRegistry:
                 version=version,
                 artifact_path=str(candidate),
                 accuracy=meta.get("accuracy"),
+                dataset_name=meta.get("dataset_name"),
+                dataset_hash=meta.get("dataset_hash"),
+                git_sha=meta.get("git_sha"),
+                params=meta.get("params"),
+                baseline=meta.get("baseline"),
             )
         # Flat-file fallback: <version>.joblib directly under artifacts_dir.
         for artifact in sorted(self.artifacts_dir.glob("*.joblib")):
@@ -100,6 +110,17 @@ class ModelRegistry:
             return version, previous
 
     # -- loading ---------------------------------------------------------
+    def get_baseline(self, version: str | None = None) -> dict | None:
+        resolved = version or self.get_active_version()
+        return self._discover().get(resolved, ModelVersion(resolved, "")).baseline
+
+    def force_active_local(self, version: str) -> None:
+        """Align the local pointer with the database's authoritative version."""
+        if version not in self._discover():
+            return
+        self.artifacts_dir.mkdir(parents=True, exist_ok=True)
+        (self.artifacts_dir / "active.txt").write_text(version, encoding="utf-8")
+
     def get_loader(self, version: str | None = None) -> ModelLoader:
         resolved = version or self.get_active_version()
         with self._lock:

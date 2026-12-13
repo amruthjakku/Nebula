@@ -1,10 +1,13 @@
-"""Prediction and model-management endpoints.
+"""Prediction, feedback, and model-management endpoints.
 
 Flow for POST /predict:
-  resolve version -> cache key sha256(version+input) -> Redis lookup ->
-  hit: return cached | miss: registry.get_loader().predict -> cache SETEX ->
-  log to PostgreSQL -> emit Prometheus metrics.
-Every request (hit or miss) is logged with its ``cache_hit`` flag.
+  authorize key + quota -> resolve active version (database-authoritative)
+  -> cache key sha256(version+input) -> Redis lookup
+  -> hit: return cached | miss: predict, cache SETEX
+  -> log to PostgreSQL (returns id for feedback) -> emit metrics.
+
+POST /feedback attaches the true label to a logged prediction, which powers
+live accuracy and drift monitoring in the admin API / Grafana.
 """
 
 import logging
@@ -13,16 +16,20 @@ import time
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
 from app.core.config import Settings
-from app.monitoring.metrics import observe_prediction
+from app.monitoring.metrics import observe_confidence, observe_feedback, observe_prediction
+from app.monitoring.quality import compute_quality
 from app.schemas.prediction import (
     ActivateRequest,
     ActivateResponse,
+    FeedbackRequest,
+    FeedbackResponse,
     ModelVersionInfo,
     PredictionRequest,
     PredictionResponse,
 )
 from app.services.cache import make_cache_key
 from app.services.logger import PredictionLogRow
+from app.services.security import authorize_prediction
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["prediction"])
@@ -38,19 +45,38 @@ def _require_api_key(x_api_key: str | None, settings: Settings) -> None:
         raise HTTPException(status_code=401, detail="Invalid or missing X-API-Key")
 
 
+async def resolve_active_version(request: Request) -> str:
+    """Database is authoritative; fall back to the local pointer."""
+    registry = request.app.state.registry
+    try:
+        db_version = await request.app.state.prediction_logger.active_version()
+    except Exception:
+        db_version = None
+    if db_version:
+        try:
+            registry.get_loader(db_version)
+            return db_version
+        except Exception:
+            logger.warning("DB active version %s has no artifact; using local", db_version)
+    return registry.get_active_version()
+
+
 @router.post("/predict", response_model=PredictionResponse)
 async def predict(
     payload: PredictionRequest,
     request: Request,
+    x_api_key: str | None = Header(default=None),
     settings: Settings = Depends(app_settings),
 ) -> PredictionResponse:
+    await authorize_prediction(request, x_api_key)
+
     registry = request.app.state.registry
     cache = request.app.state.cache
     db_logger = request.app.state.prediction_logger
     started = time.perf_counter()
 
     try:
-        version = payload.model_version or registry.get_active_version()
+        version = payload.model_version or await resolve_active_version(request)
         loader = registry.get_loader(version)
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -68,7 +94,8 @@ async def predict(
 
     latency_ms = (time.perf_counter() - started) * 1000
     observe_prediction("/predict", latency_ms / 1000, version, cache_hit)
-    await db_logger.log(
+    observe_confidence(float(result["confidence"]))
+    prediction_id = await db_logger.log(
         PredictionLogRow(
             model_version=version,
             input_features=payload.features,
@@ -84,7 +111,31 @@ async def predict(
         model_version=version,
         cache_hit=cache_hit,
         latency_ms=round(latency_ms, 3),
+        prediction_id=prediction_id,
     )
+
+
+@router.post("/feedback", response_model=FeedbackResponse)
+async def submit_feedback(
+    payload: FeedbackRequest,
+    request: Request,
+    x_api_key: str | None = Header(default=None),
+    settings: Settings = Depends(app_settings),
+) -> FeedbackResponse:
+    """Attach the true label to a prediction and refresh quality gauges."""
+    # Ops tools may use the admin key; end users use their prediction key.
+    if not (settings.activate_api_key and x_api_key == settings.activate_api_key):
+        await authorize_prediction(request, x_api_key)
+    row = await request.app.state.prediction_logger.feedback(
+        payload.prediction_id, payload.actual_label
+    )
+    if row is None:
+        raise HTTPException(
+            status_code=404, detail=f"Unknown prediction_id: {payload.prediction_id}"
+        )
+    observe_feedback()
+    quality = await compute_quality(request.app)
+    return FeedbackResponse(**row, accuracy=quality.get("accuracy"))
 
 
 @router.get("/models", response_model=list[ModelVersionInfo])
@@ -110,19 +161,23 @@ async def activate_model(
 ) -> ActivateResponse:
     _require_api_key(x_api_key, settings)
     registry = request.app.state.registry
+    db_logger = request.app.state.prediction_logger
     try:
         new_version, previous = registry.activate(payload.version)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    # Keep PostgreSQL's active flag in sync when it's the real backend.
-    db_logger = request.app.state.prediction_logger
+    # Database is the shared source of truth across replicas.
+    try:
+        await db_logger.set_active_version(new_version)
+    except Exception:
+        logger.warning("DB active-version update failed; local pointer remains", exc_info=True)
+
     sync = getattr(db_logger, "sync_versions", None)
     if sync is not None:
         try:
             await sync(registry.list_versions())
         except Exception:
-            # Filesystem pointer is the source of truth; DB sync is best-effort.
             logger.warning("PostgreSQL version sync after activation failed", exc_info=True)
 
     logger.info("Activated model version %s (previous: %s)", new_version, previous)

@@ -32,6 +32,9 @@ class PredictionResponse(BaseModel):
     model_version: str
     cache_hit: bool
     latency_ms: float
+    prediction_id: int | None = Field(
+        default=None, description="Use with POST /feedback to report the true label."
+    )
 
 
 class ModelVersionInfo(BaseModel):
@@ -48,3 +51,35 @@ class ActivateRequest(BaseModel):
 class ActivateResponse(BaseModel):
     active_version: str
     previous_version: str | None = None
+
+
+class FeedbackRequest(BaseModel):
+    prediction_id: int = Field(..., ge=1)
+    actual_label: str = Field(..., min_length=1, max_length=200)
+
+
+class FeedbackResponse(BaseModel):
+    id: int
+    model_version: str | None = None
+    predicted_label: str | None = None
+    actual_label: str
+    correct: bool
+    accuracy: float | None = None
+
+
+class ApiKeyCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    quota_per_minute: int = Field(default=60, ge=0, le=100000)
+
+
+class ApiKeyInfo(BaseModel):
+    id: int
+    name: str
+    quota_per_minute: int
+    is_active: bool
+    created_at: str | None = None
+    last_used_at: str | None = None
+
+
+class ApiKeyCreated(ApiKeyInfo):
+    key: str = Field(..., description="Shown once; store it securely.")

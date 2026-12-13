@@ -30,8 +30,16 @@ class Settings(BaseSettings):
     # PostgreSQL prediction log. Empty disables logging (no-op logger).
     postgres_dsn: str = ""
 
-    # If set, POST /models/activate requires header "X-API-Key: <value>".
+    # If set, admin endpoints and POST /models/activate require X-API-Key.
     activate_api_key: str = ""
+    # When true, prediction endpoints require a registered API key even if
+    # none exist yet (production hardening)."
+    require_api_key: bool = False
+
+    # Model-quality thresholds used for alert gauges and the admin dashboard.
+    quality_accuracy_threshold: float = 0.85
+    quality_drift_threshold: float = 3.0
+    quality_min_feedback: int = 20
 
 
 @lru_cache

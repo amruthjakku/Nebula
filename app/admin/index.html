@@ -75,6 +75,17 @@
   </section>
 
   <section class="panel">
+    <h2>Model quality &amp; lineage</h2>
+    <div class="row" id="quality" style="gap:12px"></div>
+    <div class="sub" id="lineage" style="margin-top:8px"></div>
+    <form id="feedback" class="row" style="margin-top:10px">
+      <input id="fb-id" type="number" min="1" placeholder="prediction id" style="width:140px">
+      <input id="fb-label" placeholder="actual label" size="18">
+      <button type="submit">Submit feedback</button>
+    </form>
+  </section>
+
+  <section class="panel">
     <h2>Model versions</h2>
     <table><thead><tr><th>Version</th><th>Status</th><th>Accuracy</th><th>Artifact</th><th>Action</th></tr></thead>
     <tbody id="versions"></tbody></table>
@@ -84,6 +95,18 @@
     <h2>Recent predictions</h2>
     <table><thead><tr><th>Model</th><th>Input</th><th>Output</th><th>Latency ms</th><th>Cache</th></tr></thead>
     <tbody id="preds"></tbody></table>
+  </section>
+
+  <section class="panel">
+    <h2>API keys</h2>
+    <form id="keyform" class="row">
+      <input id="key-name" placeholder="name (e.g. team-a)" size="20">
+      <input id="key-quota" type="number" value="60" min="0" title="requests/min" style="width:110px">
+      <button type="submit">Create key</button>
+    </form>
+    <div id="newkey" class="sub" style="margin:8px 0"></div>
+    <table><thead><tr><th>ID</th><th>Name</th><th>Quota/min</th><th>Status</th><th>Last used</th><th></th></tr></thead>
+    <tbody id="keys"></tbody></table>
   </section>
 
   <section class="panel">
@@ -129,7 +152,16 @@ async function refresh() {
   try {
     $('#err').textContent = '';
     const o = await api('/admin/api/overview');
-    const m = o.metrics, s = o.prediction_stats || {};
+    const m = o.metrics, s = o.prediction_stats || {}, q = o.quality || {};
+    const alertOn = q.alerts?.any;
+    $('#quality').innerHTML =
+      `<span class="badge ${alertOn ? 'warn' : 'on'}">${alertOn ? 'alert' : 'healthy'}</span>` +
+      `<span class="sub">accuracy ≥ ${q.thresholds?.accuracy ?? '—'} (min ${q.thresholds?.min_feedback ?? 0} labels) · drift ≤ ${q.thresholds?.drift ?? '—'}</span>` +
+      `<span class="sub">correct ${q.correct ?? 0} / ${q.labeled ?? 0} labeled · avg confidence ${q.avg_confidence != null ? (q.avg_confidence * 100).toFixed(1) + '%' : '—'}</span>`;
+    const av = (o.versions || []).find(v => v.is_active) || (o.versions || [])[0];
+    $('#lineage').textContent = av
+      ? `active ${av.version} · dataset ${av.dataset_name || '—'} · hash ${av.dataset_hash || '—'} · git ${av.git_sha || '—'} · params ${JSON.stringify(av.params || {})}`
+      : 'no model artifacts';
     const now = performance.now();
     const requests = Number(m['nebula_requests_total'] ?? 0);
     const rps = lastRequests !== null && now > lastSampleAt
@@ -148,7 +180,10 @@ async function refresh() {
       card('Cache hit ratio', m['nebula_cache_hit_ratio'] != null ? (m['nebula_cache_hit_ratio']*100).toFixed(1)+'%' : '—') +
       card('Predictions logged', s.total ?? 0) +
       card('Avg latency ms', s.avg_latency_ms ?? '—') +
-      card('Cache TTL s', o.cache_ttl_seconds);
+      card('Cache TTL s', o.cache_ttl_seconds) +
+      card('Live accuracy', q.accuracy != null ? (q.accuracy * 100).toFixed(1) + '%' : '—') +
+      card('Feature drift', q.drift_score != null ? q.drift_score.toFixed(2) : '—') +
+      card('Feedback labels', q.labeled ?? 0);
 
     $('#versions').innerHTML = o.versions.map(v => `<tr>
       <td>${esc(v.version)}</td>
@@ -188,6 +223,45 @@ $('#flush').addEventListener('click', async () => {
   catch (e) { $('#err').textContent = e.message; }
 });
 
+async function loadKeys() {
+  try {
+    const d = await api('/admin/api/keys');
+    $('#keys').innerHTML = d.keys.map(k => `<tr>
+      <td>${k.id}</td><td>${esc(k.name)}</td><td>${k.quota_per_minute}</td>
+      <td>${k.is_active ? '<span class="badge on">active</span>' : '<span class="badge">revoked</span>'}</td>
+      <td>${esc(k.last_used_at || '—')}</td>
+      <td>${k.is_active ? `<button class="secondary" onclick="revokeKey(${k.id})">Revoke</button>` : ''}</td></tr>`).join('')
+      || '<tr><td colspan="6">No keys yet — predictions are open.</td></tr>';
+  } catch (e) { $('#keys').innerHTML = `<tr><td colspan="6">${esc(e.message)}</td></tr>`; }
+}
+
+async function revokeKey(id) {
+  if (!confirm(`Revoke API key ${id}?`)) return;
+  try { await api(`/admin/api/keys/${id}`, { method: 'DELETE' }); loadKeys(); refresh(); }
+  catch (e) { $('#err').textContent = e.message; }
+}
+
+$('#keyform').addEventListener('submit', async e => {
+  e.preventDefault();
+  try {
+    const r = await api('/admin/api/keys', { method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ name: $('#key-name').value, quota_per_minute: Number($('#key-quota').value) }) });
+    $('#newkey').innerHTML = `Key created — copy it now: <code>${esc(r.key)}</code>`;
+    $('#key-name').value = ''; loadKeys(); refresh();
+  } catch (err) { $('#err').textContent = err.message; }
+});
+
+$('#feedback').addEventListener('submit', async e => {
+  e.preventDefault();
+  try {
+    const r = await api('/feedback', { method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ prediction_id: Number($('#fb-id').value), actual_label: $('#fb-label').value }) });
+    alert(`Recorded ${r.correct ? 'correct' : 'incorrect'} (accuracy ${r.accuracy ?? '—'})`);
+    refresh();
+  } catch (err) { $('#err').textContent = err.message; }
+});
+
+loadKeys();
 refresh();
 setInterval(refresh, 5000);
 </script>

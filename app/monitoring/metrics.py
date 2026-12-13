@@ -21,6 +21,22 @@ CACHE_HIT_RATIO = Gauge("nebula_cache_hit_ratio", "Cache hit ratio (hits / total
 PREDICTIONS_BY_VERSION = Counter(
     "nebula_predictions_by_version", "Predictions served per model version", ["model_version"]
 )
+CONFIDENCE = Histogram(
+    "nebula_prediction_confidence",
+    "Confidence of served predictions",
+    buckets=(0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99, 1.0),
+)
+FEEDBACK_TOTAL = Counter("nebula_feedback_total", "Ground-truth feedback submissions")
+MODEL_ACCURACY = Gauge("nebula_model_accuracy", "Accuracy over labeled predictions")
+DRIFT_SCORE = Gauge(
+    "nebula_feature_drift_score", "Mean feature z-shift vs training baseline"
+)
+ALERT_ACCURACY_LOW = Gauge(
+    "nebula_alert_accuracy_low", "1 when live accuracy is below the threshold"
+)
+ALERT_DRIFT_HIGH = Gauge(
+    "nebula_alert_drift_high", "1 when feature drift exceeds the threshold"
+)
 
 
 def _refresh_hit_ratio() -> None:
@@ -43,6 +59,24 @@ def observe_prediction(
     _refresh_hit_ratio()
 
 
+def observe_confidence(confidence: float) -> None:
+    CONFIDENCE.observe(float(confidence))
+
+
+def observe_feedback() -> None:
+    FEEDBACK_TOTAL.inc()
+
+
+def set_quality_gauges(
+    *, accuracy: float | None, drift: float | None, labeled: int,
+    accuracy_low: bool, drift_high: bool
+) -> None:
+    MODEL_ACCURACY.set(float(accuracy) if accuracy is not None else 0.0)
+    DRIFT_SCORE.set(float(drift) if drift is not None else 0.0)
+    ALERT_ACCURACY_LOW.set(1.0 if accuracy_low else 0.0)
+    ALERT_DRIFT_HIGH.set(1.0 if drift_high else 0.0)
+
+
 def render_metrics() -> tuple[bytes, str]:
     return generate_latest(), CONTENT_TYPE_LATEST
 
@@ -61,4 +95,9 @@ def snapshot_metrics() -> dict:
                 out[sample.name] = out.get(sample.name, 0.0) + float(sample.value)
     out["nebula_predictions_by_version"] = by_version  # type: ignore[assignment]
     out["nebula_cache_hit_ratio"] = float(CACHE_HIT_RATIO._value.get())
+    out["nebula_model_accuracy"] = float(MODEL_ACCURACY._value.get())
+    out["nebula_feature_drift_score"] = float(DRIFT_SCORE._value.get())
+    out["nebula_alert_accuracy_low"] = float(ALERT_ACCURACY_LOW._value.get())
+    out["nebula_alert_drift_high"] = float(ALERT_DRIFT_HIGH._value.get())
+    out["nebula_feedback_total"] = float(FEEDBACK_TOTAL._value.get())
     return out

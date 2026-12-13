@@ -26,6 +26,14 @@ def test_activate_and_loader(registry):
     registry.activate("v2")  # restore
 
 
+def test_lineage_and_baseline(registry):
+    version = {v.version: v for v in registry.list_versions()}["v2"]
+    assert version.dataset_name == "iris"
+    assert version.dataset_hash
+    assert version.baseline["mean"] and len(version.baseline["mean"]) == 4
+    assert registry.get_baseline("v2")["rows"] > 0
+
+
 def test_unknown_version_raises(registry):
     with pytest.raises(ValueError):
         registry.activate("ghost")

@@ -1,5 +1,6 @@
 """FastAPI entry point: lifespan wiring, CORS, health/readiness, metrics."""
 
+import asyncio
 import logging
 import signal
 import sys
@@ -16,6 +17,7 @@ from app.api.predict import router as predict_router
 from app.core.config import Settings, get_settings
 from app.core.model_registry import ModelRegistry
 from app.monitoring.metrics import render_metrics
+from app.monitoring.quality import compute_quality
 from app.services.cache import create_cache
 from app.services.logger import create_logger
 
@@ -45,7 +47,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await sync(app.state.registry.list_versions())
             except Exception:
                 logging.getLogger(__name__).warning("Version sync failed", exc_info=True)
+        # The database is authoritative for the active version, so a rollback
+        # survives restarts and applies across replicas.
+        active_fn = getattr(app.state.prediction_logger, "active_version", None)
+        if active_fn is not None:
+            try:
+                db_active = await active_fn()
+                if db_active:
+                    app.state.registry.force_active_local(db_active)
+            except Exception:
+                logging.getLogger(__name__).warning("Active-version sync failed", exc_info=True)
+
+        # Keep quality/drift gauges current for Prometheus even without UI traffic.
+        async def _quality_loop() -> None:
+            while True:
+                try:
+                    await compute_quality(app)
+                except Exception:
+                    logging.getLogger(__name__).debug("Quality loop failed", exc_info=True)
+                await asyncio.sleep(30)
+
+        quality_task = asyncio.create_task(_quality_loop())
         yield
+        quality_task.cancel()
         close = getattr(app.state.prediction_logger, "close", None)
         if close is not None:
             await close()
