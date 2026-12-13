@@ -131,6 +131,16 @@ def activate(version: str, output_dir: str | Path) -> str:
     return version
 
 
+def get_params(version: str) -> dict:
+    """Return the trainer params for ``version`` without training.
+
+    Lets callers (registry / admin UI) inspect version configs directly.
+    """
+    if version not in VERSIONS:
+        raise ValueError(f"Unknown model version: {version!r}. Available: {sorted(VERSIONS)}")
+    return dict(VERSIONS[version])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Train Nebula demo iris models")
     parser.add_argument(
