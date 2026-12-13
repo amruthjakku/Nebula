@@ -43,6 +43,12 @@ async def compute_quality(app) -> dict:
     settings = app.state.settings
 
     try:
+        active = registry.get_active_version()
+        baseline = registry.get_baseline(active)
+    except Exception:
+        active, baseline = None, None
+
+    try:
         quality = await logger_.quality()
     except Exception:
         logger.warning("Quality aggregation failed", exc_info=True)
@@ -55,14 +61,15 @@ async def compute_quality(app) -> dict:
             "by_version": {},
         }
 
-    try:
-        active = registry.get_active_version()
-        baseline = registry.get_baseline(active)
-    except Exception:
-        active, baseline = None, None
+    # Score the model that is actually serving traffic, not historical versions.
+    scoped = (quality.get("by_version") or {}).get(active) if active else None
+    if scoped and scoped.get("labeled"):
+        quality["accuracy"] = scoped["accuracy"]
+        quality["labeled"] = scoped["labeled"]
+    quality["scope"] = active
 
     try:
-        recent = await logger_.recent_inputs(200)
+        recent = await logger_.recent_inputs(200, active)
     except Exception:
         recent = []
 

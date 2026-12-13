@@ -87,7 +87,9 @@ class PredictionLogger(Protocol):
     async def log(self, row: PredictionLogRow) -> int | None: ...
     async def feedback(self, prediction_id: int, actual_label: str) -> dict | None: ...
     async def quality(self) -> dict: ...
-    async def recent_inputs(self, limit: int = 200) -> list[list[float]]: ...
+    async def recent_inputs(
+        self, limit: int = 200, version: str | None = None
+    ) -> list[list[float]]: ...
     async def active_version(self) -> str | None: ...
     async def set_active_version(self, version: str) -> str | None: ...
     async def sync_versions(self, versions) -> None: ...
@@ -183,8 +185,11 @@ class NoopLogger:
             "by_version": by_version,
         }
 
-    async def recent_inputs(self, limit: int = 200) -> list[list[float]]:
-        return [r.input_features for r in self.rows[-limit:]]
+    async def recent_inputs(
+        self, limit: int = 200, version: str | None = None
+    ) -> list[list[float]]:
+        rows = [r for r in self.rows if version is None or r.model_version == version]
+        return [r.input_features for r in rows[-limit:]]
 
     async def active_version(self) -> str | None:
         return self._active
@@ -449,10 +454,19 @@ class PostgresLogger:
             },
         }
 
-    async def recent_inputs(self, limit: int = 200) -> list[list[float]]:
+    async def recent_inputs(
+        self, limit: int = 200, version: str | None = None
+    ) -> list[list[float]]:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                "SELECT input_json FROM predictions ORDER BY id DESC LIMIT $1", limit
+                """
+                SELECT p.input_json FROM predictions p
+                JOIN model_versions mv ON mv.id = p.model_version_id
+                WHERE $2::text IS NULL OR mv.version = $2
+                ORDER BY p.id DESC LIMIT $1
+                """,
+                limit,
+                version,
             )
         return [_as_float_list(r["input_json"]) for r in rows]
 
