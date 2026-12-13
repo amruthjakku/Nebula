@@ -1,0 +1,73 @@
+replicaCount: 2
+
+image:
+  repository: ghcr.io/amruthjakku/nebula
+  pullPolicy: IfNotPresent
+  tag: "latest"
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8000
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+  hosts:
+    - host: nebula.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 100m
+    memory: 256Mi
+
+hpa:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 50
+  targetMemoryUtilizationPercentage: 70
+
+# Non-secret config (see templates/configmap.yaml).
+config:
+  cacheTtlSeconds: "3600"
+  logLevel: "INFO"
+
+# Secrets are created from these placeholder values — override via
+# --set / a values file / external secret manager. Never commit real values.
+secrets:
+  postgresPassword: nebula
+  activateApiKey: ""
+
+# Bundled stateful dependencies (simple in-chart workloads; swap for the
+# official Bitnami subcharts in production if desired).
+redis:
+  enabled: true
+  image: redis:7-alpine
+  port: 6379
+
+postgres:
+  enabled: true
+  image: postgres:16-alpine
+  port: 5432
+  database: nebula
+  username: nebula
+  storage: 1Gi
+
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/path: "/metrics"
+  prometheus.io/port: "8000"
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
