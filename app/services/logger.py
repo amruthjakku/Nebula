@@ -100,7 +100,18 @@ class PredictionLogger(Protocol):
     async def close(self) -> None: ...
 
 
+def _json_value(value):
+    """asyncpg returns json/jsonb as text unless a codec is registered."""
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except ValueError:
+            return None
+    return value
+
+
 def _as_float_list(value) -> list[float]:
+    value = _json_value(value)
     if isinstance(value, dict):
         value = value.get("features", [])
     return [float(v) for v in (value or [])]
@@ -384,7 +395,7 @@ class PostgresLogger:
             version = await conn.fetchval(
                 "SELECT version FROM model_versions WHERE id = $1", row["model_version_id"]
             )
-        predicted = (row["output_json"] or {}).get("label")
+        predicted = (_json_value(row["output_json"]) or {}).get("label")
         return {
             "id": row["id"],
             "model_version": version,
@@ -460,8 +471,8 @@ class PostgresLogger:
             {
                 "id": r["id"],
                 "model_version": r["model_version"],
-                "input": r["input_json"],
-                "output": r["output_json"],
+                "input": _json_value(r["input_json"]),
+                "output": _json_value(r["output_json"]),
                 "actual_label": r["actual_label"],
                 "latency_ms": r["latency_ms"],
                 "cache_hit": r["cache_hit"],
