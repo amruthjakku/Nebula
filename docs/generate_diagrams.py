@@ -218,6 +218,31 @@ def dfd_store(ax, x, y, w, code, name):
     txt(ax, x + 2.0, y, name, ha="left", size=FS_SMALL)
 
 
+def dfd_legend(ax, x, y, w=20, h=20):
+    """Legend clarifying process vs external entity vs data store."""
+    ax.add_patch(Rectangle((x, y), w, h, fc="white", ec=NAVY, lw=1.5,
+                           zorder=3))
+    txt(ax, x + w / 2, y + h - 2.6, "DFD notation", bold=True,
+        size=FS_SMALL, color=NAVY)
+    cy = y + h - 8.0
+    ax.add_patch(Circle((x + 3.6, cy), 2.1, fc="white", ec=DARK,
+                        lw=1.6, zorder=4))
+    txt(ax, x + 3.6, cy, "0.0", size=6.5, bold=True)
+    txt(ax, x + 7.4, cy, "Process", ha="left", size=FS_TINY)
+    ey = y + h - 13.4
+    ax.add_patch(Rectangle((x + 1.5, ey - 1.6), 4.2, 3.2, fc=GREY,
+                           ec=DARK, lw=1.5, zorder=4))
+    txt(ax, x + 7.4, ey, "External entity", ha="left", size=FS_TINY)
+    sy = y + 2.6
+    ax.plot([x + 1.5, x + 5.7], [sy + 1.0, sy + 1.0], color=DARK,
+            lw=1.5, zorder=4)
+    ax.plot([x + 1.5, x + 5.7], [sy - 1.0, sy - 1.0], color=DARK,
+            lw=1.5, zorder=4)
+    ax.plot([x + 1.5, x + 1.5], [sy + 1.0, sy - 1.0], color=DARK,
+            lw=1.5, zorder=4)
+    txt(ax, x + 7.4, sy, "Data store", ha="left", size=FS_TINY)
+
+
 # ================================================================ 01 CLASS
 def d01_class():
     fig, ax = setup(20, 14, 120)
@@ -332,116 +357,129 @@ def d02_object():
 
 # =========================================================== 03 COMPONENT
 def d03_component():
-    fig, ax = setup()
-    title(ax, "Nebula — UML Component Diagram")
+    fig, ax = setup(22, 13)
+    title(ax, "Nebula — UML Component Diagram (provided / required interfaces)")
 
-    def comp(x, y, w, h, name, ports):
+    def comp(x, y, w, h, name, notes):
         ax.add_patch(Rectangle((x - w / 2, y - h / 2), w, h, fc=LIGHT,
                                ec=NAVY, lw=1.9, zorder=2))
-        # component icon: small rect + two tabs
-        ix, iy = x - w / 2 + 1.5, y + h / 2 - 6
-        ax.add_patch(Rectangle((ix, iy), 4.5, 3.5, fc="white", ec=DARK,
-                               lw=1.4, zorder=3))
-        ax.add_patch(Rectangle((ix - 1.4, iy + 2.1), 1.4, 0.8,
-                               fc="white", ec=DARK, lw=1.2, zorder=3))
-        ax.add_patch(Rectangle((ix - 1.4, iy + 0.6), 1.4, 0.8,
-                               fc="white", ec=DARK, lw=1.2, zorder=3))
-        txt(ax, x + 2.5, y + h / 2 - 3.5, name, bold=True, size=FS)
-        yy = y + h / 2 - 8.5
-        for p in ports:
-            txt(ax, x - w / 2 + 1.5, yy, p, ha="left",
-                size=FS_SMALL, color=BLUE)
-            yy -= 4.2
+        ix, iy = x - w / 2 + 1.6, y + h / 2 - 5.6
+        ax.add_patch(Rectangle((ix, iy), 4.2, 3.2, fc="white", ec=DARK,
+                               lw=1.3, zorder=3))
+        ax.add_patch(Rectangle((ix - 1.3, iy + 1.9), 1.3, 0.8,
+                               fc="white", ec=DARK, lw=1.1, zorder=3))
+        ax.add_patch(Rectangle((ix - 1.3, iy + 0.6), 1.3, 0.8,
+                               fc="white", ec=DARK, lw=1.1, zorder=3))
+        txt(ax, x + 2.4, y + h / 2 - 3.2, name, bold=True, size=FS_SMALL)
+        yy = y + h / 2 - 8.0
+        for nn in notes:
+            txt(ax, x - w / 2 + 1.6, yy, nn, ha="left", size=FS_TINY,
+                color=BLUE)
+            yy -= 3.6
 
-    comp(20, 62, 28, 24, "fastapi-app",
-         ["+ REST /predict", "+ REST /models", "+ GET /metrics"])
-    comp(53, 62, 24, 24, "model-files",
-         ["+ iris v1/v2 .pkl"])
-    comp(84, 62, 24, 24, "helm-chart",
-         ["+ Deployment/Service", "+ HPA + Ingress"])
-    comp(20, 29, 28, 20, "redis",
-         ["+ RESP get/set"])
-    comp(53, 29, 24, 20, "postgres",
-         ["+ SQL predictions"])
-    comp(84, 29, 24, 20, "monitoring",
-         ["+ Prometheus scrape", "+ Grafana dashboards"])
+    def ball(x, y, label):
+        ax.add_patch(Circle((x, y), 2.2, fc="white", ec=DARK, lw=1.6,
+                            zorder=3))
+        txt(ax, x, y + 3.8, label, size=FS_TINY, bold=True, color=NAVY)
 
-    arrow(ax, 34, 62, 41, 62, ls="--", label="loads", lpos=0.5)
-    arrow(ax, 65, 55, 72, 55, ls="--", label="deploys", lpos=0.5)
-    line(ax, 20, 50, 20, 44)
-    arrow(ax, 20, 44, 20, 39.5, label="caches", lpos=0.4)
-    # logs: elbow under the top row into postgres top edge
-    line(ax, 32, 50, 32, 45)
-    line(ax, 32, 45, 53, 45)
-    arrow(ax, 53, 45, 53, 39.5)
-    txt(ax, 42, 47.5, "logs", size=FS_TINY,
-        box=dict(boxstyle="round,pad=0.25", fc="white", ec="none"))
-    # scraped-by: routed around the right side (no crossings)
-    line(ax, 20, 74, 20, 80)
-    line(ax, 20, 80, 99, 80)
-    line(ax, 99, 80, 99, 34)
-    arrow(ax, 99, 34, 96.5, 34)
-    txt(ax, 59.5, 82.5, "fastapi-app scraped by monitoring",
-        size=FS_TINY,
-        box=dict(boxstyle="round,pad=0.25", fc="white", ec="none"))
+    comp(32, 60, 34, 26, "fastapi-app",
+         ["«component»", "PredictRouter + model loader",
+          "cache / log / metrics clients"])
+    comp(78, 80, 24, 12, "redis", ["«component»", "RESP get/set"])
+    comp(78, 60, 24, 12, "postgres", ["«component»", "prediction log"])
+    comp(78, 40, 24, 12, "model-store", ["«component»", "iris v1 / v2"])
+    comp(32, 22, 30, 14, "monitoring",
+         ["«component»", "Prometheus scrape", "Grafana dashboards"])
+    comp(74, 20, 26, 13, "k8s-platform",
+         ["«component»", "Deployment + Ingress", "HPA + Service"])
+
+    ball(58, 80, "ICache")
+    ball(58, 60, "ILog")
+    ball(58, 40, "IModel")
+    ball(32, 36, "IMetrics")
+
+    # provided interfaces — solid line to the interface (ball)
+    line(ax, 66, 80, 60.2, 80)
+    line(ax, 66, 60, 60.2, 60)
+    line(ax, 66, 40, 60.2, 40)
+    line(ax, 32, 47, 32, 38.2)
+
+    # required interfaces — dashed dependency to the interface
+    arrow(ax, 49, 70, 56.5, 78.4, ls=(0, (4, 3)))
+    arrow(ax, 49, 60, 55.8, 60, ls=(0, (4, 3)))
+    arrow(ax, 49, 48, 56.4, 41.5, ls=(0, (4, 3)))
+    arrow(ax, 32, 29.3, 32, 33.8, ls=(0, (4, 3)))
+    arrow(ax, 66, 26.5, 44, 47, ls=(0, (4, 3)), label="«deploy»",
+          lpos=0.5, lsize=FS_TINY)
+
+    txt(ax, 50, 6.0,
+        "○ provided interface (ball)        ---▷  required interface "
+        "(dependency)", size=FS_TINY, italic=True, color=BLUE)
     save(fig, "uml/png/03-component.png")
 
 
 # ========================================================== 04 DEPLOYMENT
 def d04_deployment():
-    fig, ax = setup(20, 13)
-    title(ax, "Nebula — UML Deployment Diagram")
+    fig, ax = setup(22, 13)
+    title(ax, "Nebula — UML Deployment Diagram (nodes & artifacts)")
 
-    cube(ax, 4, 66, 24, 18, fill=LIGHT)
-    txt(ax, 16, 81, "<<device>> Dev Machine", size=FS_SMALL, bold=True,
-        color=BLUE)
-    txt(ax, 16, 76.5, "train.py, uvicorn", size=FS_SMALL)
-    txt(ax, 16, 72.5, "docker compose", size=FS_SMALL)
+    def node(x, y, w, h, name, body, fill=LIGHT, stereo="«node»"):
+        ax.add_patch(Rectangle((x, y), w, h, fc=fill, ec=NAVY, lw=1.8,
+                               zorder=2))
+        txt(ax, x + w / 2, y + h - 2.6, stereo, size=FS_TINY, color=BLUE)
+        txt(ax, x + w / 2, y + h - 6.4, name, bold=True, size=FS_SMALL,
+            color=NAVY)
+        yy = y + h - 10.8
+        for b in body:
+            txt(ax, x + w / 2, yy, b, size=FS_TINY)
+            yy -= 3.8
 
-    cube(ax, 38, 66, 24, 18, fill=LIGHT)
-    txt(ax, 50, 81, "<<execution>> GH Runner", size=FS_SMALL,
-        bold=True, color=BLUE)
-    txt(ax, 50, 76.5, "lint, pytest", size=FS_SMALL)
-    txt(ax, 50, 72.5, "build + push", size=FS_SMALL)
+    # ---- build & release devices
+    node(3, 74, 24, 16, "Developer PC", ["train.py", "docker build"],
+         GREY, "«device»")
+    node(34, 74, 30, 16, "GitHub Runner",
+         ["lint, pytest", "build + push"], GREY, "«device»")
+    node(70, 74, 27, 16, "Registry ghcr.io",
+         ["nebula:v2 image", "Helm chart"], AMBER, "«device»")
 
-    cube(ax, 72, 66, 24, 18, fill=AMBER)
-    txt(ax, 84, 81, "<<registry>> ghcr.io", size=FS_SMALL, bold=True,
-        color=BLUE)
-    txt(ax, 84, 76.5, "nebula:v2 image", size=FS_SMALL)
-    txt(ax, 84, 72.5, "helm chart", size=FS_SMALL)
-
-    # K8s cluster node
-    ax.add_patch(Rectangle((4, 8), 92, 46, fc="none", ec=NAVY, lw=2.2,
+    # ---- Kubernetes cluster node (dashed enclosure)
+    ax.add_patch(Rectangle((2, 8), 96, 56, fc="none", ec=NAVY, lw=2.2,
                            ls="--", zorder=1))
-    txt(ax, 50, 51, "<<cluster>> Kubernetes (minikube/kind or cloud)",
-        bold=True, color=NAVY, size=FS)
+    txt(ax, 50, 61.5, "«node»  Kubernetes Cluster", bold=True,
+        color=NAVY, size=FS)
 
-    cube(ax, 7, 26, 26, 18, fill=GREEN)
-    txt(ax, 20, 41, "Worker: fastapi-pod xN", size=FS_SMALL, bold=True)
-    txt(ax, 20, 37, "FastAPI + iris v2", size=FS_SMALL)
-    txt(ax, 20, 33, "probes, /metrics", size=FS_SMALL)
-    txt(ax, 20, 29.5, "HPA 2..10 pods", size=FS_SMALL)
+    node(6, 30, 24, 26, "Ingress node",
+         ["NGINX Ingress", "Service (ClusterIP)"], LIGHT, "«node»")
+    node(34, 18, 40, 38, "Worker node", [], GREEN, "«node»")
+    node(78, 30, 18, 26, "Data node",
+         ["Redis cache", "PostgreSQL", "PVC (pgdata)"], GREY, "«node»")
+    node(6, 10, 24, 14, "Monitoring node", ["Prometheus", "Grafana"],
+         GREY, "«node»")
 
-    cube(ax, 37, 26, 24, 18, fill=GREY)
-    txt(ax, 49, 41, "Worker: data", size=FS_SMALL, bold=True)
-    txt(ax, 49, 37, "Redis (cache)", size=FS_SMALL)
-    txt(ax, 49, 33, "Postgres (logs)", size=FS_SMALL)
-    txt(ax, 49, 29.5, "PVC for PG", size=FS_SMALL)
+    # nested execution environment + deployed artifact
+    ax.add_patch(Rectangle((37, 22), 34, 26, fc="#fff2cc", ec=DARK,
+                           lw=1.6, zorder=3))
+    txt(ax, 54, 45.4, "«execution environment»", size=FS_TINY,
+        color=BLUE)
+    txt(ax, 54, 41.8, "Docker / containerd", bold=True, size=FS_SMALL)
+    ax.add_patch(Rectangle((40, 26), 28, 12, fc="white", ec=DARK,
+                           lw=1.4, zorder=4))
+    txt(ax, 54, 35.2, "«artifact» nebula:v2", size=FS_TINY, bold=True)
+    txt(ax, 54, 31.2, "FastAPI pod xN (HPA 2..10)", size=FS_TINY)
 
-    cube(ax, 65, 26, 28, 18, fill=GREY)
-    txt(ax, 79, 41, "infra", size=FS_SMALL, bold=True)
-    txt(ax, 79, 37, "NGINX Ingress", size=FS_SMALL)
-    txt(ax, 79, 33, "Prometheus", size=FS_SMALL)
-    txt(ax, 79, 29.5, "Grafana", size=FS_SMALL)
+    # ---- deployment relationships
+    arrow(ax, 27, 82, 34, 82, label="git push", lpos=0.5, lsize=FS_TINY)
+    arrow(ax, 64, 82, 70, 82, label="push image", lpos=0.5, lsize=FS_TINY)
+    arrow(ax, 80.5, 74, 62, 56, ls=(0, (4, 3)), label="«deploy»",
+          lpos=0.5, lsize=FS_TINY)
+    arrow(ax, 30, 40, 34, 40, label="route", lpos=0.5, lsize=FS_TINY)
+    arrow(ax, 74, 36, 78, 36, label="RESP / SQL", lpos=0.5, lsize=FS_TINY)
+    arrow(ax, 34, 20, 30, 17, ls=(0, (4, 3)), label="scrape", lpos=0.5,
+          loff=-3.5, lsize=FS_TINY)
 
-    arrow(ax, 28, 75, 38, 75, label="push", lpos=0.5)
-    arrow(ax, 62, 75, 72, 75, label="push image", lpos=0.5)
-    arrow(ax, 78, 66, 60, 54, ls="--", label="helm upgrade", lpos=0.5)
-    arrow(ax, 33, 35, 37, 35, label="TCP/SQL", lpos=0.5,
-          lsize=FS_TINY)
-    arrow(ax, 20, 26, 20, 12, label="metrics", lpos=0.5)
-    line(ax, 20, 12, 65, 12)
-    arrow(ax, 60, 12, 65, 26)
+    txt(ax, 50, 4.0,
+        "Nesting: «node» cluster → «node» worker → «execution "
+        "environment» → «artifact»", size=FS_TINY, italic=True, color=BLUE)
     save(fig, "uml/png/04-deployment.png")
 
 
@@ -496,32 +534,39 @@ def d06_sequence():
         line(ax, x, top - 3.5, x, 8, ls=(0, (4, 3)), color="#888888")
 
     def msg(x1, x2, y, label, ret=False):
-        arrow(ax, x1, y, x2, y, ls=(0, (4, 3)) if ret else "-",
+        """Solid filled head = synchronous call; dashed open = reply."""
+        arrow(ax, x1, y, x2, y,
+              ls=(0, (4, 3)) if ret else "-", fill=not ret,
               label=label, lpos=0.5, loff=2.2, lsize=FS_TINY)
 
     # activation bar on FastAPI
-    ax.add_patch(Rectangle((xs[2] - 1.1, 24), 2.2, 54, fc="#fff2cc",
+    ax.add_patch(Rectangle((xs[2] - 1.1, 34), 2.2, 48, fc="#fff2cc",
                            ec=DARK, lw=1.4, zorder=2))
-    msg(xs[0], xs[1], 80, "1: POST /predict")
-    msg(xs[1], xs[2], 74, "2: forward")
-    msg(xs[2], xs[3], 68, "3: GET sha256(input)")
-    # alt frame: y 64 (top) down to y 38 (bottom), divider at y 52
-    fx0 = xs[0] - 5
-    fx1 = xs[-1] + 5
-    ax.add_patch(Rectangle((fx0, 38), fx1 - fx0, 26, fc="none",
+
+    # alt fragment: [hit] on top, [miss] below the divider
+    fx0, fx1 = xs[0] - 5, xs[-1] + 5
+    ax.add_patch(Rectangle((fx0, 44), fx1 - fx0, 26, fc="none",
                            ec=DARK, ls=(0, (4, 2)), lw=1.4, zorder=1))
-    txt(ax, fx0 + 3, 62, "alt", size=FS_TINY, bold=True,
+    txt(ax, fx0 + 3, 68, "alt", size=FS_TINY, bold=True,
         box=dict(boxstyle="square,pad=0.3", fc="white", ec=DARK))
-    txt(ax, fx0 + 9, 62, "[hit] cached path", size=FS_TINY, ha="left")
-    msg(xs[3], xs[2], 58.5, "4a: cached prediction", ret=True)
-    line(ax, fx0, 55, fx1, 55, color=DARK, ls=(0, (4, 2)))
-    txt(ax, fx0 + 9, 53, "[miss] inference path", size=FS_TINY,
+    txt(ax, fx0 + 9, 68, "[hit] cached path", size=FS_TINY, ha="left")
+    line(ax, fx0, 63, fx1, 63, color=DARK, ls=(0, (4, 2)))
+    txt(ax, fx0 + 9, 61, "[miss] inference path", size=FS_TINY,
         ha="left")
-    msg(xs[2], xs[4], 50, "4b: get_active()")
-    msg(xs[2], xs[3], 46, "5: SETEX ttl=3600")
-    msg(xs[2], xs[5], 42, "6: INSERT log")
-    msg(xs[2], xs[6], 32, "7: observe()")
-    msg(xs[2], xs[0], 27, "8: 200 + label", ret=True)
+
+    msg(xs[0], xs[1], 84, "1: POST /predict")
+    msg(xs[1], xs[2], 79, "2: forward")
+    msg(xs[2], xs[3], 74, "3: GET sha256(input)")
+    msg(xs[3], xs[2], 66, "4a: cached prediction", ret=True)
+    msg(xs[2], xs[4], 58, "4b: get_active()")
+    msg(xs[2], xs[3], 54, "5: SETEX key ttl=3600")
+    msg(xs[2], xs[5], 50, "6: INSERT prediction log")
+    msg(xs[2], xs[6], 46, "7: observe(latency, count)")
+    msg(xs[2], xs[0], 36, "8: 200 {label, version, latency}", ret=True)
+
+    txt(ax, 50, 27,
+        "Solid filled arrow = synchronous message;   dashed open arrow = "
+        "reply", size=FS_TINY, italic=True, color=BLUE)
     save(fig, "uml/png/06-sequence.png")
 
 
@@ -750,141 +795,172 @@ def d11_dfd0():
 # ================================================================ DFD L1
 def d12_dfd1():
     fig, ax = setup(22, 13)
-    title(ax, "Nebula — DFD Level 1 (Subsystems)")
+    title(ax, "Nebula — DFD Level 1 (Processes & Data Flows)")
 
-    dfd_entity(ax, 8, 80, 14, 9, "User")
-    dfd_entity(ax, 8, 50, 14, 9, "Developer")
-    dfd_entity(ax, 92, 65, 14, 9, "Registry")
+    # external entities (rectangles)
+    dfd_entity(ax, 8, 78, 14, 9, "End User")
+    dfd_entity(ax, 8, 26, 14, 9, "Developer")
+    dfd_entity(ax, 92, 78, 15, 9, "Ops Viewer")
+    dfd_entity(ax, 92, 26, 15, 9, "Container Registry")
 
-    dfd_process(ax, 30, 78, "1.0", "Model\nServing")
-    dfd_process(ax, 30, 52, "2.0", "Caching &\nLogging")
-    dfd_process(ax, 30, 26, "3.0", "CI/CD\nDeploy")
-    dfd_process(ax, 62, 64, "4.0", "Monitoring &\nAutoscaling")
-    dfd_process(ax, 62, 34, "5.0", "Model\nManagement")
+    # processes (numbered circles)
+    dfd_process(ax, 31, 70, "1.0", "Prediction\nServing")
+    dfd_process(ax, 31, 26, "2.0", "Model\nManagement")
+    dfd_process(ax, 61, 26, "3.0", "Build &\nDeployment")
+    dfd_process(ax, 61, 70, "4.0", "Monitoring\n& Autoscaling")
 
-    dfd_store(ax, 50, 89, 22, "D1", "Redis Cache")
-    dfd_store(ax, 50, 11, 24, "D2", "PostgreSQL")
-    dfd_store(ax, 84, 47, 22, "D3", "Model Artifacts")
+    # data stores
+    dfd_store(ax, 46, 91, 20, "D1", "Redis Cache")
+    dfd_store(ax, 46, 8, 20, "D2", "PostgreSQL")
+    dfd_store(ax, 84, 48, 20, "D3", "Model Artifacts")
 
-    arrow(ax, 15, 80, 21.5, 79, label="request", lpos=0.4,
+    # 1.x — prediction path
+    arrow(ax, 15, 80, 22.5, 73, label="1.1 request", lpos=0.5,
           lsize=FS_TINY)
-    arrow(ax, 21.5, 76.5, 15, 77.5, ls=(0, (4, 3)), label="response",
-          lpos=0.6, loff=-4.5, lsize=FS_TINY)
-    arrow(ax, 15, 50, 21.5, 51, label="push", lpos=0.5,
+    arrow(ax, 22.5, 72, 15, 75, ls=(0, (4, 3)), label="1.5 response",
+          lpos=0.5, loff=-4.5, lsize=FS_TINY)
+    arrow(ax, 37, 77, 43, 88.6, label="1.2 cache r/w", lpos=0.5,
           lsize=FS_TINY)
-    arrow(ax, 38, 77, 55, 66, label="metrics", lpos=0.5,
+    arrow(ax, 34, 60, 46, 10.4, label="1.3 log", lpos=0.5, loff=3.0,
           lsize=FS_TINY)
-    arrow(ax, 38, 53, 55, 62, label="hit stats", lpos=0.5,
+    arrow(ax, 39.5, 74, 52.5, 74, label="1.4 metrics", lpos=0.5,
           lsize=FS_TINY)
-    arrow(ax, 38, 27, 55, 32, label="release", lpos=0.5,
+
+    # 2.x — model management
+    arrow(ax, 15, 26, 22.5, 26, label="2.1 register", lpos=0.5,
           lsize=FS_TINY)
-    arrow(ax, 70, 64.5, 85, 65, ls=(0, (4, 3)), label="pull",
+    arrow(ax, 39.5, 30, 74, 46, label="2.2 artifact", lpos=0.5,
+          lsize=FS_TINY)
+    arrow(ax, 31, 34.5, 31, 61.5, label="2.3 active v", lpos=0.5,
+          lsize=FS_TINY)
+    arrow(ax, 36, 18, 44, 10.4, label="2.4 version meta", lpos=0.5,
+          lsize=FS_TINY)
+
+    # 3.x — build & deploy
+    line(ax, 8, 21.5, 8, 14)
+    line(ax, 8, 14, 61, 14)
+    arrow(ax, 61, 14, 61, 17.5)
+    txt(ax, 34, 15.6, "3.1 code push", size=FS_TINY,
+        box=dict(boxstyle="round,pad=0.25", fc="white", ec="none"))
+    arrow(ax, 69.5, 26, 84.5, 26, label="3.2 push image", lpos=0.5,
+          lsize=FS_TINY)
+    arrow(ax, 84.5, 23, 69.5, 23, ls=(0, (4, 3)), label="pull base",
+          lpos=0.5, loff=-4.0, lsize=FS_TINY)
+    arrow(ax, 58, 17.5, 52, 10.4, label="3.3 deploy rec", lpos=0.5,
+          lsize=FS_TINY)
+    arrow(ax, 61, 34.5, 39.5, 66, label="3.4 release", lpos=0.5,
+          lsize=FS_TINY)
+
+    # 4.x — monitoring
+    arrow(ax, 69.5, 74, 84.5, 76, ls=(0, (4, 3)), label="4.1 dashboard",
           lpos=0.5, loff=3.5, lsize=FS_TINY)
-    arrow(ax, 85, 63, 70, 60.5, label="push img", lpos=0.5, loff=-5.0,
-          lsize=FS_TINY)
-    arrow(ax, 69, 36, 75, 43, label="read", lpos=0.5, lsize=FS_TINY)
-    arrow(ax, 30, 69.5, 30, 60.5, label="lookup/log", lpos=0.5,
-          lsize=FS_TINY)
-    arrow(ax, 42, 89, 36, 82, label="r/w", lpos=0.75, loff=4.0,
-          lsize=FS_TINY)
-    arrow(ax, 36, 15, 42, 12, label="insert", lpos=0.8, loff=3.0,
-          lsize=FS_TINY)
+
+    dfd_legend(ax, 1.5, 36)
     save(fig, "dfd/png/level-1-subsystems.png")
 
 
 # ================================================================ DFD L2
 def d13_dfd2():
     fig, ax = setup(22, 13)
-    title(ax, "Nebula — DFD Level 2 (1.0 Serving + 3.0 CI/CD)")
+    title(ax, "Nebula — DFD Level 2 (1.0 Serving + 3.0 Build & Deploy)")
 
-    dfd_entity(ax, 7, 70, 12, 9, "User")
-    dfd_process(ax, 26, 70, "1.1", "Validate\nInput")
-    dfd_process(ax, 46, 70, "1.2", "Check\nCache")
-    dfd_process(ax, 66, 70, "1.3", "Run\nInference")
-    dfd_process(ax, 86, 70, "1.4", "Log &\nRespond")
-    dfd_store(ax, 46, 87, 22, "D1", "Redis Cache")
-    dfd_store(ax, 86, 87, 24, "D2", "PostgreSQL")
-    dfd_store(ax, 70, 53, 22, "D3", "Model Artifacts")
+    dfd_entity(ax, 5, 72, 10, 9, "End User")
 
-    arrow(ax, 13, 70, 17.5, 70, label="req", lpos=0.5,
+    dfd_process(ax, 22, 72, "1.1", "Validate\nInput")
+    dfd_process(ax, 46, 72, "1.2", "Check\nCache")
+    dfd_process(ax, 68, 72, "1.3", "Run\nInference")
+    dfd_process(ax, 88, 72, "1.4", "Log &\nRespond")
+
+    dfd_store(ax, 46, 91, 18, "D1", "Redis Cache")
+    dfd_store(ax, 88, 91, 20, "D2", "PostgreSQL")
+    dfd_store(ax, 68, 50, 20, "D3", "Model Artifacts")
+
+    arrow(ax, 10, 72, 13.5, 72, label="request", lpos=0.5,
           lsize=FS_TINY)
-    arrow(ax, 34.5, 70, 37.5, 70, label="valid", lpos=0.5,
+    arrow(ax, 30.5, 72, 37.5, 72, label="valid input", lpos=0.5,
           lsize=FS_TINY)
-    arrow(ax, 54.5, 70, 57.5, 70, label="miss/key", lpos=0.5,
+    arrow(ax, 46, 80.5, 46, 88.6, label="lookup", lpos=0.5,
           lsize=FS_TINY)
-    arrow(ax, 74.5, 70, 77.5, 70, label="label", lpos=0.5,
+    arrow(ax, 54.5, 72, 59.5, 72, label="miss", lpos=0.5,
           lsize=FS_TINY)
-    arrow(ax, 90, 61.5, 90, 57, ls=(0, (4, 3)), label="resp", lpos=0.5,
+    arrow(ax, 68, 63.5, 68, 52.4, label="load model", lpos=0.5,
           lsize=FS_TINY)
-    line(ax, 90, 57, 7, 57)
-    arrow(ax, 12, 57, 7, 57)
-    txt(ax, 48, 54.5, "response back to User", size=FS_TINY,
+    arrow(ax, 76.5, 72, 79.5, 72, label="label", lpos=0.5,
+          lsize=FS_TINY)
+    arrow(ax, 88, 80.5, 88, 88.6, label="insert log", lpos=0.5,
+          lsize=FS_TINY)
+
+    # response back to the user
+    line(ax, 88, 63.5, 88, 61)
+    line(ax, 88, 61, 5, 61)
+    arrow(ax, 5, 61, 5, 67.5)
+    txt(ax, 48, 62.5, "response back to End User", size=FS_TINY,
         italic=True)
-    arrow(ax, 46, 78.5, 46, 84.8, label="lookup", lpos=0.5,
-          lsize=FS_TINY)
-    arrow(ax, 66, 61.5, 68, 55.8, label="load v-active", lpos=0.5,
-          lsize=FS_TINY)
-    arrow(ax, 80, 78.5, 83, 84.8, label="insert", lpos=0.5,
-          lsize=FS_TINY)
 
-    dfd_entity(ax, 7, 26, 12, 9, "Dev")
-    dfd_process(ax, 26, 26, "3.1", "Lint +\nTest")
+    # 3.x — build & deploy
+    dfd_entity(ax, 6, 26, 10, 9, "Developer")
+    dfd_process(ax, 25, 26, "3.1", "Lint +\nTest")
     dfd_process(ax, 46, 26, "3.2", "Build +\nPush")
-    dfd_process(ax, 68, 26, "3.3", "Helm\nDeploy")
-    dfd_entity(ax, 90, 26, 14, 9, "K8s")
+    dfd_process(ax, 67, 26, "3.3", "Helm\nDeploy")
+    dfd_entity(ax, 89, 26, 14, 9, "K8s Cluster")
 
-    arrow(ax, 13, 26, 17.5, 26, label="push", lpos=0.5,
+    arrow(ax, 11, 26, 16.5, 26, label="push code", lpos=0.5,
           lsize=FS_TINY)
-    arrow(ax, 34.5, 26, 37.5, 26, label="pass", lpos=0.5,
+    arrow(ax, 33.5, 26, 37.5, 26, label="tests pass", lpos=0.5,
           lsize=FS_TINY)
-    arrow(ax, 54.5, 26, 59.5, 26, label="image", lpos=0.5,
+    arrow(ax, 54.5, 26, 58.5, 26, label="image", lpos=0.5,
           lsize=FS_TINY)
-    arrow(ax, 76.5, 26, 83, 26, label="release", lpos=0.5,
+    arrow(ax, 75.5, 26, 82, 26, label="release", lpos=0.5,
           lsize=FS_TINY)
+
+    dfd_legend(ax, 80, 39, 18, 20)
     save(fig, "dfd/png/level-2-detail.png")
 
 
 # ================================================================ DFD L3
 def d14_dfd3():
     fig, ax = setup(22, 13)
-    title(ax, "Nebula — DFD Level 3 (1.2 cache + 1.3 inference)")
+    title(ax, "Nebula — DFD Level 3 (1.2 Cache + 1.3 Inference)")
 
-    dfd_process(ax, 16, 66, "1.2.1", "Hash\nInput")
-    dfd_process(ax, 40, 66, "1.2.2", "Lookup\nRedis")
-    dfd_process(ax, 64, 66, "1.2.3", "Hit/Miss\nBranch")
-    dfd_store(ax, 40, 84, 22, "D1", "Redis Cache")
+    dfd_process(ax, 18, 72, "1.2.1", "Hash\nInput")
+    dfd_process(ax, 42, 72, "1.2.2", "Lookup\nRedis")
+    dfd_process(ax, 66, 72, "1.2.3", "Hit/Miss\nBranch")
+    dfd_store(ax, 42, 91, 18, "D1", "Redis Cache")
 
-    dfd_process(ax, 16, 34, "1.3.1", "Load\nActive v")
-    dfd_process(ax, 38, 34, "1.3.2", "Pre-\nprocess")
-    dfd_process(ax, 60, 34, "1.3.3", "Predict\n(sklearn)")
-    dfd_process(ax, 84, 34, "1.3.4", "Postprocess\n+ metrics")
-    dfd_store(ax, 16, 52, 22, "D3", "Model Artifacts")
-    dfd_store(ax, 84, 52, 24, "D2", "PostgreSQL")
+    dfd_process(ax, 18, 30, "1.3.1", "Load\nActive v")
+    dfd_process(ax, 41, 30, "1.3.2", "Pre-\nprocess")
+    dfd_process(ax, 63, 30, "1.3.3", "Predict\n(sklearn)")
+    dfd_process(ax, 85, 30, "1.3.4", "Postproc\n+ metrics")
+    dfd_store(ax, 18, 48, 18, "D3", "Model Artifacts")
+    dfd_store(ax, 85, 48, 18, "D2", "PostgreSQL")
 
-    arrow(ax, 24.5, 66, 31.5, 66, label="sha256", lpos=0.5,
+    arrow(ax, 26.5, 72, 33.5, 72, label="sha256", lpos=0.5,
           lsize=FS_TINY)
-    arrow(ax, 48.5, 66, 55.5, 66, label="entry?", lpos=0.5,
+    arrow(ax, 50.5, 72, 57.5, 72, label="entry?", lpos=0.5,
           lsize=FS_TINY)
-    arrow(ax, 40, 74.5, 40, 79.5, label="GET", lpos=0.5,
+    arrow(ax, 42, 80.5, 42, 88.6, label="GET key", lpos=0.5,
           lsize=FS_TINY)
-    arrow(ax, 58, 59, 44, 42.5, lpos=0.5, lsize=FS_TINY)
-    txt(ax, 47, 58.5, "[miss]: features", size=FS_TINY,
-        box=dict(boxstyle="round,pad=0.25", fc="white", ec="none"))
-    arrow(ax, 59, 62, 42, 41, ls=(0, (4, 3)),
-          lpos=0.5, lsize=FS_TINY)
-    txt(ax, 48, 55.5, "[hit]: cached label", size=FS_TINY, italic=True,
-        box=dict(boxstyle="round,pad=0.25", fc="white", ec="none"))
+    arrow(ax, 48, 88.6, 48, 78.2, ls=(0, (4, 3)), label="value",
+          lpos=0.5, loff=-4.0, lsize=FS_TINY)
+    arrow(ax, 66, 63.5, 41, 38.5, label="[miss] features", lpos=0.5,
+          loff=2.5, lsize=FS_TINY)
+    arrow(ax, 66, 80.5, 66, 87, ls=(0, (4, 3)))
+    txt(ax, 69, 84, "[hit] cached label", size=FS_TINY, italic=True,
+        ha="left", box=dict(boxstyle="round,pad=0.25", fc="white",
+                            ec="none"))
 
-    arrow(ax, 24.5, 34, 29.5, 34, label="artifact", lpos=0.5,
+    arrow(ax, 26.5, 30, 32.5, 30, label="artifact", lpos=0.5,
           lsize=FS_TINY)
-    arrow(ax, 16, 42.5, 16, 47.5, label="read", lpos=0.5,
+    arrow(ax, 18, 38.5, 18, 45.6, label="read", lpos=0.5,
           lsize=FS_TINY)
-    arrow(ax, 46.5, 34, 51.5, 34, label="vector", lpos=0.5,
+    arrow(ax, 49.5, 30, 54.5, 30, label="vector", lpos=0.5,
           lsize=FS_TINY)
-    arrow(ax, 68.5, 34, 75.5, 34, label="raw out", lpos=0.5,
+    arrow(ax, 71.5, 30, 76.5, 30, label="raw output", lpos=0.5,
           lsize=FS_TINY)
-    arrow(ax, 84, 42.5, 84, 49.8, label="log", lpos=0.5,
+    arrow(ax, 85, 38.5, 85, 45.6, label="log", lpos=0.5,
           lsize=FS_TINY)
+
+    dfd_legend(ax, 79, 62, 19, 20)
     save(fig, "dfd/png/level-3-inference.png")
 
 

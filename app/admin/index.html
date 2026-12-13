@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nebula Admin</title>
+<style>
+  :root { --bg:#0f172a; --panel:#1e293b; --line:#334155; --text:#e2e8f0; --muted:#94a3b8;
+          --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --blue:#38bdf8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, Segoe UI, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between;
+           padding:14px 20px; background:var(--panel); border-bottom:1px solid var(--line); }
+  h1 { font-size:20px; margin:0; } h1 span { color:var(--blue); }
+  .sub { color:var(--muted); font-size:12px; }
+  main { padding:20px; display:grid; gap:16px; max-width:1280px; margin:0 auto; }
+  .cards { display:grid; grid-template-columns: repeat(auto-fit,minmax(170px,1fr)); gap:12px; }
+  .card, .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .card .k { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
+  .card .v { font-size:24px; font-weight:700; margin-top:4px; }
+  .panel h2 { margin:0 0 10px; font-size:15px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; }
+  button { background:#2563eb; color:#fff; border:0; border-radius:6px; padding:6px 12px; cursor:pointer; font-size:13px; }
+  button:hover { background:#1d4ed8; } button.secondary { background:#334155; }
+  button:disabled { opacity:.45; cursor:default; }
+  input { background:#0f172a; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 10px; }
+  .badge { padding:2px 8px; border-radius:999px; font-size:11px; background:#334155; }
+  .badge.on { background:#14532d; color:#86efac; } .badge.warn { background:#451a03; color:#fcd34d; }
+  #err { color:#fca5a5; font-size:13px; min-height:18px; }
+  pre { font-size:11px; color:var(--muted); overflow:auto; max-height:220px; margin:0; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Nebula <span>Admin</span></h1>
+    <div class="sub" id="envline">manage &amp; monitor models, cache, predictions, metrics</div>
+  </div>
+  <div class="row">
+    <input id="apikey" type="password" placeholder="X-API-Key (if set)" size="22">
+    <button id="refresh">Refresh</button>
+    <button id="flush" class="secondary">Flush cache</button>
+  </div>
+</header>
+<main>
+  <div id="err"></div>
+  <section class="cards" id="cards"></section>
+
+  <section class="panel">
+    <h2>Model versions</h2>
+    <table><thead><tr><th>Version</th><th>Status</th><th>Accuracy</th><th>Artifact</th><th>Action</th></tr></thead>
+    <tbody id="versions"></tbody></table>
+  </section>
+
+  <section class="panel">
+    <h2>Recent predictions</h2>
+    <table><thead><tr><th>Model</th><th>Input</th><th>Output</th><th>Latency ms</th><th>Cache</th></tr></thead>
+    <tbody id="preds"></tbody></table>
+  </section>
+
+  <section class="panel">
+    <h2>Raw metrics snapshot</h2>
+    <pre id="rawmetrics">loading…</pre>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const key = () => $('#apikey').value || localStorage.getItem('nebula_admin_key') || '';
+$('#apikey').addEventListener('change', e => localStorage.setItem('nebula_admin_key', e.target.value));
+$('#apikey').value = localStorage.getItem('nebula_admin_key') || '';
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { ...opts, headers: { 'X-API-Key': key(), ...(opts.headers || {}) } });
+  if (!res.ok) throw new Error(`${path} → ${res.status} ${await res.text()}`);
+  return res.json();
+}
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function card(k, v) { return `<div class="card"><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`; }
+
+async function refresh() {
+  try {
+    $('#err').textContent = '';
+    const o = await api('/admin/api/overview');
+    const m = o.metrics, s = o.prediction_stats || {};
+    $('#envline').textContent = `${o.app.name} v${o.app.version} · ${o.app.environment} · active: ${o.active_version || '—'}`;
+    $('#cards').innerHTML =
+      card('Active model', o.active_version || '—') +
+      card('Cache backend', o.cache_backend) +
+      card('Log backend', o.predictions_log_backend) +
+      card('Requests', m['nebula_requests_total'] ?? 0) +
+      card('Cache hit ratio', m['nebula_cache_hit_ratio'] != null ? (m['nebula_cache_hit_ratio']*100).toFixed(1)+'%' : '—') +
+      card('Predictions logged', s.total ?? 0) +
+      card('Avg latency ms', s.avg_latency_ms ?? '—') +
+      card('Cache TTL s', o.cache_ttl_seconds);
+
+    $('#versions').innerHTML = o.versions.map(v => `<tr>
+      <td>${esc(v.version)}</td>
+      <td>${v.is_active ? '<span class="badge on">active</span>' : '<span class="badge">inactive</span>'}</td>
+      <td>${v.accuracy != null ? esc(v.accuracy.toFixed(3)) : '—'}</td>
+      <td style="color:var(--muted)">${esc(v.artifact_path)}</td>
+      <td><button ${v.is_active ? 'disabled' : ''} onclick="activate('${esc(v.version)}')">${v.is_active ? 'Active' : 'Activate'}</button></td></tr>`).join('')
+      || '<tr><td colspan="5">No model artifacts. Run: python model/train.py</td></tr>';
+
+    $('#rawmetrics').textContent = JSON.stringify(m, null, 2);
+
+    const p = await api('/admin/api/predictions?limit=20');
+    $('#preds').innerHTML = p.predictions.map(r => {
+      const input = r.input_features ?? r.input?.features ?? r.input;
+      const label = r.output_label ?? r.output?.label ?? r.output;
+      return `<tr><td>${esc(r.model_version)}</td><td>${esc(JSON.stringify(input))}</td><td>${esc(label)}</td>
+        <td>${esc(r.latency_ms)}</td><td>${r.cache_hit ? '<span class="badge warn">hit</span>' : 'miss'}</td></tr>`;
+    }).join('') || '<tr><td colspan="5">No predictions yet — POST /predict to generate some.</td></tr>';
+  } catch (e) { $('#err').textContent = e.message; }
+}
+
+async function activate(version) {
+  if (!confirm(`Activate model ${version}? Traffic switches immediately.`)) return;
+  try {
+    const r = await api('/models/activate', { method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ version }) });
+    alert(`Active: ${r.active_version} (previous: ${r.previous_version || '—'})`);
+    refresh();
+  } catch (e) { $('#err').textContent = e.message; }
+}
+
+$('#refresh').addEventListener('click', refresh);
+$('#flush').addEventListener('click', async () => {
+  if (!confirm('Flush the prediction cache?')) return;
+  try { const r = await api('/admin/api/cache/flush', { method: 'POST' });
+        alert(`Flushed ${r.flushed_keys} keys (${r.backend})`); refresh(); }
+  catch (e) { $('#err').textContent = e.message; }
+});
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

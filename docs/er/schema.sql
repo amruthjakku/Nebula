@@ -19,8 +19,9 @@ CREATE TABLE IF NOT EXISTS predictions (
 );
 CREATE INDEX IF NOT EXISTS idx_predictions_version_time
     ON predictions (model_version_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_model_versions_active
-    ON model_versions (is_active) WHERE is_active;
+-- Exactly one active version at a time (constant-expression partial unique index).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_model_versions_single_active
+    ON model_versions ((1)) WHERE is_active;
 
 CREATE TABLE IF NOT EXISTS deployments (
     id SERIAL PRIMARY KEY,
