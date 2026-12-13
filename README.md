@@ -2,6 +2,8 @@
 
 > Automate ML model deployment with Docker, Kubernetes, CI/CD, and monitoring — a self-scaling MLOps platform.
 
+> **Status: implemented end-to-end** — FastAPI serving, versioned sklearn models with rollback, Redis cache, PostgreSQL logging, Prometheus/Grafana monitoring, an admin dashboard at `/admin`, Docker Compose stack, Helm chart, and GitHub Actions CI/CD. Run `python model/train.py && pytest -q` to verify locally; `docker compose up` for the full stack.
+
 ---
 
 ## Architecture Overview
@@ -196,6 +198,12 @@ helm upgrade nebula ./helm
 | `GET` | `/models` | List available model versions |
 | `POST` | `/models/activate` | Switch active model version |
 | `GET` | `/metrics` | Prometheus metrics |
+| `GET` | `/admin` | Admin dashboard UI (manage & monitor everything) |
+| `GET` | `/admin/api/overview` | Backends, versions, metrics snapshot, prediction stats |
+| `GET` | `/admin/api/predictions` | Recent prediction log rows |
+| `POST` | `/admin/api/cache/flush` | Flush prediction cache |
+
+The admin UI (`/admin`) shows system status cards, lets you activate/rollback model versions, flush the cache, and inspect recent predictions + metrics. When `ACTIVATE_API_KEY` is set, admin data and mutating endpoints require the `X-API-Key` header (the UI has a key field that persists it locally).
 
 ---
 

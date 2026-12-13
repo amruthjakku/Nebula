@@ -15,3 +15,17 @@ agent-manager.json
 __pycache__/
 *.pyc
 *.pyo
+
+# local backups
+*.bak
+
+# Nebula runtime
+.env
+model/artifacts/*/model.joblib
+model/artifacts/*.joblib
+model/artifacts/active.txt
+.pytest_cache/
+.ruff_cache/
+.coverage
+dist/
+*.egg-info/
