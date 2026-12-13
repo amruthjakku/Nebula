@@ -2,7 +2,7 @@
   "uid": "nebula",
   "title": "Nebula — MLOps Platform",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "10s",
   "time": { "from": "now-1h", "to": "now" },
   "panels": [
@@ -27,15 +27,15 @@
       "targets": [{"expr": "sum(rate(nebula_predictions_by_version_total[1m])) by (model_version)", "legendFormat": "{{model_version}}"}]
     },
     {
-      "id": 5, "title": "Pod CPU / memory (cluster only)", "type": "timeseries", "gridPos": {"x": 16, "y": 8, "w": 8, "h": 8},
+      "id": 5, "title": "Process CPU / memory (RSS)", "type": "timeseries", "gridPos": {"x": 16, "y": 8, "w": 8, "h": 8},
       "targets": [
-        {"expr": "sum(rate(container_cpu_usage_seconds_total{pod=~\"nebula-.*\"}[1m]))", "legendFormat": "cpu cores"},
-        {"expr": "sum(container_memory_working_set_bytes{pod=~\"nebula-.*\"}) / 1024 / 1024", "legendFormat": "mem MB"}
+        {"expr": "rate(process_cpu_seconds_total[1m])", "legendFormat": "cpu cores"},
+        {"expr": "process_resident_memory_bytes / 1024 / 1024", "legendFormat": "mem MB"}
       ]
     },
     {
-      "id": 6, "title": "HPA replica count (cluster only)", "type": "timeseries", "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8},
-      "targets": [{"expr": "kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler=\"nebula\"}", "legendFormat": "replicas"}]
+      "id": 6, "title": "Requests by endpoint", "type": "timeseries", "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8},
+      "targets": [{"expr": "sum(rate(nebula_requests_total[1m])) by (endpoint)", "legendFormat": "{{endpoint}}"}]
     },
     {
       "id": 7, "title": "Cache hits vs misses", "type": "timeseries", "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8},

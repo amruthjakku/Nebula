@@ -33,6 +33,12 @@
   .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
   a.nav { color:var(--blue); font-size:13px; text-decoration:none; }
   a.nav:hover { text-decoration:underline; }
+  .charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; }
+  .chart { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; }
+  .chart .k { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
+  .chart .v { font-size:18px; font-weight:700; margin:2px 0 6px; }
+  .chart svg { width:100%; height:56px; display:block; }
+  .chart path.line { fill:none; stroke-width:2; vector-effect:non-scaling-stroke; }
 </style>
 </head>
 <body>
@@ -52,6 +58,20 @@
 <main>
   <div id="err"></div>
   <section class="cards" id="cards"></section>
+
+  <section class="panel">
+    <h2>Live activity <span class="sub">last 5 minutes</span></h2>
+    <div class="charts">
+      <div class="chart"><div class="k">Requests / sec</div><div class="v" id="v-rps">—</div>
+        <svg id="chart-rps" viewBox="0 0 240 56"><path class="line" style="stroke:var(--blue)"/></svg></div>
+      <div class="chart"><div class="k">Cache hit ratio</div><div class="v" id="v-ratio">—</div>
+        <svg id="chart-ratio" viewBox="0 0 240 56"><path class="line" style="stroke:var(--green)"/></svg></div>
+      <div class="chart"><div class="k">Avg latency</div><div class="v" id="v-latency">—</div>
+        <svg id="chart-latency" viewBox="0 0 240 56"><path class="line" style="stroke:var(--amber)"/></svg></div>
+      <div class="chart"><div class="k">Predictions logged</div><div class="v" id="v-logged">—</div>
+        <svg id="chart-logged" viewBox="0 0 240 56"><path class="line" style="stroke:var(--blue)"/></svg></div>
+    </div>
+  </section>
 
   <section class="panel">
     <h2>Model versions</h2>
@@ -85,11 +105,39 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 
 function card(k, v) { return `<div class="card"><div class="k">${k}</div><div class="v">${esc(v)}</div></div>`; }
 
+const hist = { rps: [], ratio: [], latency: [], logged: [] };
+let lastRequests = null, lastSampleAt = null;
+
+function sample(id, value, fmt) {
+  const h = hist[id];
+  h.push(value);
+  if (h.length > 60) h.shift();
+  document.getElementById(`v-${id}`).textContent = fmt(value);
+  const path = document.querySelector(`#chart-${id} path`);
+  if (h.length < 2) return;
+  const w = 240, ht = 56, pad = 3;
+  const min = Math.min(...h), max = Math.max(...h), span = max - min;
+  path.setAttribute('d', h.map((v, i) => {
+    const x = pad + i * (w - 2 * pad) / (h.length - 1);
+    const y = span ? ht - pad - (v - min) / span * (ht - 2 * pad) : ht / 2;
+    return `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' '));
+}
+
 async function refresh() {
   try {
     $('#err').textContent = '';
     const o = await api('/admin/api/overview');
     const m = o.metrics, s = o.prediction_stats || {};
+    const now = performance.now();
+    const requests = Number(m['nebula_requests_total'] ?? 0);
+    const rps = lastRequests !== null && now > lastSampleAt
+      ? Math.max(0, (requests - lastRequests) / ((now - lastSampleAt) / 1000)) : 0;
+    lastRequests = requests; lastSampleAt = now;
+    sample('rps', rps, v => v.toFixed(2));
+    sample('ratio', m['nebula_cache_hit_ratio'] != null ? m['nebula_cache_hit_ratio'] * 100 : 0, v => v.toFixed(1) + '%');
+    sample('latency', s.avg_latency_ms ?? 0, v => Math.round(v) + ' ms');
+    sample('logged', s.total ?? 0, v => String(v));
     $('#envline').textContent = `${o.app.name} v${o.app.version} · ${o.app.environment} · active: ${o.active_version || '—'}`;
     $('#cards').innerHTML =
       card('Active model', o.active_version || '—') +
