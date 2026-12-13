@@ -65,6 +65,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """Static admin dashboard (manage/monitor everything, no build step)."""
         return FileResponse(Path(__file__).parent / "admin" / "index.html")
 
+    @app.get("/", include_in_schema=False)
+    async def index() -> dict:
+        """Service index so the root URL is useful instead of a bare 404."""
+        return {
+            "service": "Project Nebula",
+            "version": __version__,
+            "docs": "/docs",
+            "health": "/health",
+            "ready": "/ready",
+            "predict": "POST /predict",
+            "models": "/models",
+            "admin": "/admin",
+            "metrics": "/metrics",
+        }
+
     @app.get("/health")
     async def health() -> dict:
         """Liveness probe — process is up."""
