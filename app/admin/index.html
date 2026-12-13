@@ -31,6 +31,8 @@
   #err { color:#fca5a5; font-size:13px; min-height:18px; }
   pre { font-size:11px; color:var(--muted); overflow:auto; max-height:220px; margin:0; }
   .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  a.nav { color:var(--blue); font-size:13px; text-decoration:none; }
+  a.nav:hover { text-decoration:underline; }
 </style>
 </head>
 <body>
@@ -40,6 +42,8 @@
     <div class="sub" id="envline">manage &amp; monitor models, cache, predictions, metrics</div>
   </div>
   <div class="row">
+    <a class="nav" href="/docs" target="_blank" rel="noreferrer">API docs</a>
+    <a class="nav" href="/health" target="_blank" rel="noreferrer">Health</a>
     <input id="apikey" type="password" placeholder="X-API-Key (if set)" size="22">
     <button id="refresh">Refresh</button>
     <button id="flush" class="secondary">Flush cache</button>

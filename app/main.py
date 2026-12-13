@@ -66,19 +66,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return FileResponse(Path(__file__).parent / "admin" / "index.html")
 
     @app.get("/", include_in_schema=False)
-    async def index() -> dict:
-        """Service index so the root URL is useful instead of a bare 404."""
-        return {
-            "service": "Project Nebula",
-            "version": __version__,
-            "docs": "/docs",
-            "health": "/health",
-            "ready": "/ready",
-            "predict": "POST /predict",
-            "models": "/models",
-            "admin": "/admin",
-            "metrics": "/metrics",
-        }
+    async def index() -> FileResponse:
+        """Serve the admin dashboard at the root URL."""
+        return FileResponse(Path(__file__).parent / "admin" / "index.html")
 
     @app.get("/health")
     async def health() -> dict:
