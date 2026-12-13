@@ -10,6 +10,7 @@ When PostgreSQL is unconfigured/unreachable an in-memory implementation keeps
 serving and tests hermetic, mirroring the same contract.
 """
 
+import asyncio
 import json
 import logging
 from dataclasses import dataclass
@@ -847,18 +848,36 @@ class PostgresLogger:
 
 async def create_logger(settings) -> PredictionLogger:
     if settings.postgres_dsn:
-        try:
-            import asyncpg
+        import asyncpg
 
-            pool = await asyncpg.create_pool(settings.postgres_dsn, min_size=1, max_size=5)
-            async with pool.acquire() as conn:
-                await conn.execute(SCHEMA_DDL)
-            logger.info("Prediction logger backend: PostgreSQL")
-            return PostgresLogger(pool)
-        except Exception:
-            logger.warning(
-                "PostgreSQL unreachable; prediction logging disabled (no-op)",
-                exc_info=True,
-            )
+        # Free instances restart; a briefly unavailable database must not make
+        # the whole process fall back to the in-memory logger (which silently
+        # loses API keys, routing, and history until the next deploy).
+        attempts = 6
+        for attempt in range(1, attempts + 1):
+            pool = None
+            try:
+                pool = await asyncpg.create_pool(
+                    settings.postgres_dsn, min_size=1, max_size=5, timeout=10
+                )
+                async with pool.acquire() as conn:
+                    await conn.execute(SCHEMA_DDL)
+                logger.info("Prediction logger backend: PostgreSQL")
+                return PostgresLogger(pool)
+            except Exception as exc:
+                if pool is not None:
+                    await pool.close()
+                logger.warning(
+                    "PostgreSQL connect attempt %s/%s failed: %s",
+                    attempt,
+                    attempts,
+                    exc,
+                )
+                if attempt < attempts:
+                    await asyncio.sleep(min(2**attempt, 10))
+        logger.warning(
+            "PostgreSQL unreachable after %s attempts; prediction logging disabled (no-op)",
+            attempts,
+        )
     logger.info("Prediction logger backend: no-op")
     return NoopLogger()
