@@ -6,9 +6,11 @@ WORKDIR /build
 COPY pyproject.toml README.md ./
 COPY app ./app
 COPY model ./model
+COPY data ./data
 RUN pip install --no-cache-dir --upgrade pip \
  && pip install --no-cache-dir . \
- && python model/train.py --output /build/model/artifacts
+ && python model/train.py --output /build/model/artifacts \
+      --dataset /build/data/datacenter_workload_300s.csv
 
 FROM python:3.11-slim AS runtime
 WORKDIR /srv/nebula

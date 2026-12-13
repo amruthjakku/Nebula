@@ -2,7 +2,9 @@
 
 > Automate ML model deployment with Docker, Kubernetes, CI/CD, and monitoring — a self-scaling MLOps platform.
 
-> **Status: implemented end-to-end** — FastAPI serving, versioned sklearn models with rollback, Redis cache, PostgreSQL logging, Prometheus/Grafana monitoring, an admin dashboard at `/admin`, Docker Compose stack, Helm chart, and GitHub Actions CI/CD. Run `python model/train.py && pytest -q` to verify locally; `docker compose up` for the full stack.
+> **Status: implemented end-to-end** — FastAPI serving, versioned sklearn models with lineage and rollback, Redis cache, PostgreSQL logging + ground-truth feedback, live accuracy/drift monitoring, API keys with quotas, Prometheus/Grafana, an admin dashboard at `/admin`, Docker Compose stack, Helm chart, and GitHub Actions CI/CD.
+>
+> The served model forecasts next-interval CPU load (`low`/`medium`/`high`) from recent CPU and memory utilization, trained on a real production data-center trace (CC-BY 4.0, see [`data/README.md`](data/README.md)). Run `python model/train.py --dataset data/datacenter_workload_300s.csv && pytest -q` to verify locally; `docker compose up` for the full stack.
 
 ---
 
@@ -158,8 +160,8 @@ Nebula/
 # Install dependencies
 pip install -e ".[dev]"
 
-# Train the example model
-python model/train.py
+# Train on the real workload dataset (CPU lags -> next-interval load)
+python model/train.py --dataset data/datacenter_workload_300s.csv
 
 # Run the app
 uvicorn app.main:app --reload --port 8000

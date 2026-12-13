@@ -37,7 +37,6 @@ VERSIONS = {
     "v1": {"n_estimators": 100, "random_state": 42, "max_depth": 4},
     "v2": {"n_estimators": 200, "random_state": 42, "max_depth": None},
 }
-ACTIVE_VERSION = "v2"
 
 
 def _git_sha() -> str | None:
@@ -148,8 +147,10 @@ def train_all(output_dir: str | Path, dataset: str | None = None) -> dict[str, f
         )
 
     output.mkdir(parents=True, exist_ok=True)
-    (output / "active.txt").write_text(ACTIVE_VERSION, encoding="utf-8")
-    print(f"active version: {ACTIVE_VERSION}")
+    # Promotion gate: activate the best version; ties go to the newer version.
+    best_version = max(accuracies, key=lambda v: (accuracies[v], v))
+    (output / "active.txt").write_text(best_version, encoding="utf-8")
+    print(f"active version: {best_version} (accuracy={accuracies[best_version]:.3f})")
     return accuracies
 
 

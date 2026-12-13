@@ -29,3 +29,5 @@ model/artifacts/active.txt
 .coverage
 dist/
 *.egg-info/
+# Raw downloaded trace (regenerate with data/prepare_workload.py)
+data/raw_instance_usage.csv

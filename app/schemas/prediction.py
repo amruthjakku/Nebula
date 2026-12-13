@@ -2,13 +2,16 @@
 
 from pydantic import BaseModel, Field, field_validator
 
-FEATURE_COUNT = 4  # iris: sepal length/width, petal length/width
+FEATURE_COUNT = 4  # [cpu_lag3, cpu_lag2, cpu_lag1, mem_lag1] for the workload model
 
 
 class PredictionRequest(BaseModel):
     features: list[float] = Field(
         ...,
-        description="Feature vector (iris: 4 floats).",
+        description=(
+            "Feature vector: [cpu_lag3, cpu_lag2, cpu_lag1, mem_lag1] — recent "
+            "CPU utilization (three intervals) plus memory utilization."
+        ),
         min_length=FEATURE_COUNT,
         max_length=FEATURE_COUNT,
     )
