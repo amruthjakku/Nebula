@@ -188,6 +188,8 @@ helm install nebula ./helm
 helm upgrade nebula ./helm
 ```
 
+The CI `deploy` job is opt-in: set the `ENABLE_K8S_DEPLOY` repository variable to `true` and provide `KUBECONFIG_B64` + `NEBULA_ACTIVATE_API_KEY` secrets once a cluster exists. Without them the job is skipped, so lint, test, and image build stay green while Render serves `main`.
+
 ---
 
 ## API Endpoints

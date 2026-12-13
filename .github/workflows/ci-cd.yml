@@ -85,7 +85,13 @@ jobs:
 
   deploy:
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Opt-in: only run once a cluster is wired to this repository. Set the
+    # ENABLE_K8S_DEPLOY repository variable to true and provide KUBECONFIG_B64
+    # plus NEBULA_ACTIVATE_API_KEY secrets. Until then the job is skipped so
+    # the pipeline stays green; Render deploys the live service from main.
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.ENABLE_K8S_DEPLOY == 'true'
     runs-on: ubuntu-latest
     environment: production   # manual approval gate lives here
     steps:
@@ -93,9 +99,15 @@ jobs:
       - uses: azure/setup-helm@v4
       - uses: azure/setup-kubectl@v4
       - name: Configure cluster access
+        env:
+          KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
         run: |
+          if [ -z "$KUBECONFIG_B64" ]; then
+            echo "KUBECONFIG_B64 secret is required when ENABLE_K8S_DEPLOY=true" >&2
+            exit 1
+          fi
           mkdir -p ~/.kube
-          echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > ~/.kube/config
+          printf '%s' "$KUBECONFIG_B64" | base64 -d > ~/.kube/config
       - name: Deploy with Helm
         run: |
           helm upgrade --install nebula ./helm \
