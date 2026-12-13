@@ -37,6 +37,15 @@ ALERT_ACCURACY_LOW = Gauge(
 ALERT_DRIFT_HIGH = Gauge(
     "nebula_alert_drift_high", "1 when feature drift exceeds the threshold"
 )
+SCALING_RECOMMENDATIONS = Counter(
+    "nebula_scaling_recommendations_total",
+    "Advisory scaling recommendations by action",
+    ["action"],
+)
+PREDICTED_CPU = Gauge("nebula_predicted_cpu", "Last forecast CPU utilization (0-1)")
+CANARY_REQUESTS = Counter(
+    "nebula_canary_requests_total", "Predictions served by a canary version"
+)
 
 
 def _refresh_hit_ratio() -> None:
@@ -59,12 +68,22 @@ def observe_prediction(
     _refresh_hit_ratio()
 
 
+def observe_canary() -> None:
+    CANARY_REQUESTS.inc()
+
+
 def observe_confidence(confidence: float) -> None:
     CONFIDENCE.observe(float(confidence))
 
 
 def observe_feedback() -> None:
     FEEDBACK_TOTAL.inc()
+
+
+def observe_scaling(action: str, predicted_cpu: float | None = None) -> None:
+    SCALING_RECOMMENDATIONS.labels(action=action).inc()
+    if predicted_cpu is not None:
+        PREDICTED_CPU.set(float(predicted_cpu))
 
 
 def set_quality_gauges(
@@ -100,4 +119,5 @@ def snapshot_metrics() -> dict:
     out["nebula_alert_accuracy_low"] = float(ALERT_ACCURACY_LOW._value.get())
     out["nebula_alert_drift_high"] = float(ALERT_DRIFT_HIGH._value.get())
     out["nebula_feedback_total"] = float(FEEDBACK_TOTAL._value.get())
+    out["nebula_predicted_cpu"] = float(PREDICTED_CPU._value.get())
     return out

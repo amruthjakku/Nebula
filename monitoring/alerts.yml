@@ -1,0 +1,36 @@
+# Prometheus alert rules for Nebula.
+# Evaluated by the hosted Prometheus; an Alertmanager can consume them later.
+# The app itself also pushes the same breaches to ALERT_WEBHOOK_URL.
+groups:
+  - name: nebula-quality
+    rules:
+      - alert: NebulaAccuracyLow
+        expr: nebula_alert_accuracy_low == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Nebula live accuracy below threshold"
+          description: >-
+            Accuracy is {{ $value }} for the active model version; check feedback
+            labels and consider retraining or rolling back.
+
+      - alert: NebulaFeatureDriftHigh
+        expr: nebula_alert_drift_high == 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Nebula feature drift above threshold"
+          description: >-
+            Recent inputs are drifting from the training baseline; inspect
+            /admin/api/quality and consider retraining.
+
+      - alert: NebulaModelDown
+        expr: up{job="nebula"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Nebula model service is not scrapeable"
+          description: "Prometheus cannot reach the Nebula /metrics endpoint."

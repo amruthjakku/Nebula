@@ -41,6 +41,24 @@ class Settings(BaseSettings):
     quality_drift_threshold: float = 3.0
     quality_min_feedback: int = 20
 
+    # Outbound alerting: JSON POST on accuracy/drift breaches (Slack-compatible).
+    alert_webhook_url: str = ""
+    alert_cooldown_seconds: int = 900
+
+    # Automated retraining: labelled-prediction driven, promotion-gated.
+    retrain_dataset_path: str = "data/datacenter_workload_300s.csv"
+    retrain_interval_seconds: int = 0  # 0 disables the background loop
+    retrain_min_labels: int = 10
+
+    # Advisory scaling recommendation computed from predicted CPU utilization.
+    target_cpu_utilization: float = 0.70
+
+    # Canary releases: share of traffic sent to the candidate version.
+    canary_min_feedback: int = 5
+
+    # Admin dashboard session lifetime (seconds).
+    admin_session_ttl_seconds: int = 43200
+
 
 @lru_cache
 def get_settings() -> Settings:

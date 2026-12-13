@@ -18,8 +18,12 @@ from app.core.config import Settings, get_settings
 from app.core.model_registry import ModelRegistry
 from app.monitoring.metrics import render_metrics
 from app.monitoring.quality import compute_quality
+from app.services.alerts import AlertNotifier
+from app.services.artifacts import backup_artifacts, restore_artifacts
 from app.services.cache import create_cache
+from app.services.canary import auto_rollback
 from app.services.logger import create_logger
+from app.services.retrain import retrain as run_retrain
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -32,6 +36,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.registry = ModelRegistry(settings.model_artifacts_dir)
         app.state.cache = await create_cache(settings)
         app.state.prediction_logger = await create_logger(settings)
+        app.state.alert_notifier = AlertNotifier(
+            settings.alert_webhook_url, settings.alert_cooldown_seconds
+        )
+
+        # PostgreSQL is the durable artifact store; pull back anything the
+        # ephemeral container filesystem lost (e.g. auto-retrained versions).
+        try:
+            await restore_artifacts(app.state.registry, app.state.prediction_logger)
+        except Exception:
+            logging.getLogger(__name__).warning("Artifact restore failed", exc_info=True)
+
         # Warm the active model so first-request latency is not a cold load.
         try:
             app.state.registry.get_loader()
@@ -58,18 +73,51 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             except Exception:
                 logging.getLogger(__name__).warning("Active-version sync failed", exc_info=True)
 
-        # Keep quality/drift gauges current for Prometheus even without UI traffic.
+        # Mirror bundled models into the durable store so a redeploy can
+        # restore exactly what was serving.
+        try:
+            await backup_artifacts(app.state.registry, app.state.prediction_logger)
+        except Exception:
+            logging.getLogger(__name__).warning("Artifact backup failed", exc_info=True)
+
+        # Keep quality/drift gauges current for Prometheus even without UI
+        # traffic, push breach alerts, and pull an underperforming canary.
         async def _quality_loop() -> None:
             while True:
+                quality = None
                 try:
-                    await compute_quality(app)
+                    quality = await compute_quality(app)
                 except Exception:
                     logging.getLogger(__name__).debug("Quality loop failed", exc_info=True)
+                try:
+                    await app.state.alert_notifier.notify(quality)
+                except Exception:
+                    logging.getLogger(__name__).debug("Alert dispatch failed", exc_info=True)
+                try:
+                    rollback = await auto_rollback(app, quality)
+                    if rollback:
+                        await app.state.alert_notifier.send_events([rollback], quality)
+                except Exception:
+                    logging.getLogger(__name__).debug("Canary rollback check failed", exc_info=True)
                 await asyncio.sleep(30)
 
+        async def _retrain_loop() -> None:
+            interval = max(60, settings.retrain_interval_seconds)
+            while True:
+                await asyncio.sleep(interval)
+                try:
+                    report = await run_retrain(app, reason="scheduled")
+                    logging.getLogger(__name__).info("Scheduled retrain: %s", report)
+                except Exception:
+                    logging.getLogger(__name__).warning("Scheduled retrain failed", exc_info=True)
+
         quality_task = asyncio.create_task(_quality_loop())
+        tasks = [quality_task]
+        if settings.retrain_interval_seconds > 0:
+            tasks.append(asyncio.create_task(_retrain_loop()))
         yield
-        quality_task.cancel()
+        for task in tasks:
+            task.cancel()
         close = getattr(app.state.prediction_logger, "close", None)
         if close is not None:
             await close()

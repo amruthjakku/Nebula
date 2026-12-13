@@ -8,6 +8,7 @@ FROM grafana/grafana:latest
 USER root
 COPY --from=prom /bin/prometheus /bin/prometheus
 COPY monitoring/prometheus.yml.tmpl /etc/prometheus/prometheus.yml.tmpl
+COPY monitoring/alerts.yml /etc/prometheus/alerts.yml
 COPY monitoring/prometheus-datasource.yml /etc/grafana/provisioning/datasources/prometheus.yml
 COPY monitoring/start.sh /start.sh
 COPY grafana/provisioning/dashboards/dashboards.yml /etc/grafana/provisioning/dashboards/dashboards.yml

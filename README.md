@@ -2,7 +2,7 @@
 
 > Automate ML model deployment with Docker, Kubernetes, CI/CD, and monitoring — a self-scaling MLOps platform.
 
-> **Status: implemented end-to-end** — FastAPI serving, versioned sklearn models with lineage and rollback, Redis cache, PostgreSQL logging + ground-truth feedback, live accuracy/drift monitoring, API keys with quotas, Prometheus/Grafana, an admin dashboard at `/admin`, Docker Compose stack, Helm chart, and GitHub Actions CI/CD.
+> **Status: implemented end-to-end** — FastAPI serving, versioned sklearn models with lineage and rollback, Redis cache, PostgreSQL logging + ground-truth feedback, live accuracy/drift monitoring with webhook alerts, API keys with quotas, canary releases with automatic rollback, gated retraining from labelled feedback, durable model artifacts in PostgreSQL, Prometheus/Grafana, an admin dashboard at `/admin`, Docker Compose stack, Helm chart, and GitHub Actions CI/CD.
 >
 > The served model forecasts next-interval CPU load (`low`/`medium`/`high`) from recent CPU and memory utilization, trained on a real production data-center trace (CC-BY 4.0, see [`data/README.md`](data/README.md)). Run `python model/train.py --dataset data/datacenter_workload_300s.csv && pytest -q` to verify locally; `docker compose up` for the full stack.
 
@@ -196,28 +196,43 @@ helm upgrade nebula ./helm
 |--------|------|-------------|
 | `GET` | `/health` | Health check |
 | `GET` | `/ready` | Readiness probe |
-| `POST` | `/predict` | Run model inference (returns `prediction_id`) |
+| `POST` | `/predict` | Run model inference (returns `prediction_id`, numeric CPU forecast, replica advice) |
 | `POST` | `/feedback` | Attach the true label to a prediction |
 | `GET` | `/models` | List available model versions |
 | `POST` | `/models/activate` | Switch active model version |
 | `GET` | `/metrics` | Prometheus metrics |
 | `GET` | `/admin` | Admin dashboard UI (manage & monitor everything) |
-| `GET` | `/admin/api/overview` | Backends, versions + lineage, metrics, prediction stats, quality |
+| `POST` | `/admin/api/login` | Exchange the admin key for an HttpOnly session cookie |
+| `POST` | `/admin/api/logout` | Clear the admin session |
+| `GET` | `/admin/api/session` | Report whether the caller is authenticated |
+| `GET` | `/admin/api/overview` | Backends, versions + lineage, routing, metrics, quality, retrains |
 | `GET` | `/admin/api/quality` | Live accuracy, drift score, baseline, alert thresholds |
 | `GET` | `/admin/api/predictions` | Recent prediction log rows |
+| `DELETE` | `/admin/api/predictions` | Clear the prediction log (demo/verification cleanup) |
+| `POST` | `/admin/api/retrain` | Retrain from labelled feedback; promote only if accuracy improves |
+| `GET` | `/admin/api/retrain/history` | Recent retraining runs and promotion decisions |
+| `POST` | `/admin/api/canary` | Send a share of traffic to a candidate version |
+| `DELETE` | `/admin/api/canary` | Stop the canary release |
+| `POST` | `/admin/api/artifacts/backup` | Mirror model bundles into PostgreSQL |
+| `GET` | `/admin/api/artifacts` | List versions stored durably |
 | `POST` | `/admin/api/cache/flush` | Flush prediction cache |
-| `GET` | `/admin/api/keys` | List API keys (hashes are never returned) |
+| `GET` | `/admin/api/keys` | List API keys with per-key prediction counts |
 | `POST` | `/admin/api/keys` | Create a key; the raw value is shown once |
 | `DELETE` | `/admin/api/keys/{id}` | Revoke a key |
 
-The admin UI (`/admin`) shows system status cards, live activity charts, model quality/lineage, API-key management, model activation/rollback, cache flush, and recent predictions + metrics. When `ACTIVATE_API_KEY` is set, admin data and mutating endpoints require the `X-API-Key` header (the UI has a key field that persists it locally).
+The admin UI (`/admin`) shows system status cards, live activity charts, model quality/lineage, retraining, canary controls, artifact backup, log cleanup, API-key management, model activation/rollback, cache flush, and recent predictions + metrics. When `ACTIVATE_API_KEY` is set, admin data and mutating endpoints accept either the `X-API-Key` header or an HttpOnly session cookie from `/admin/api/login`; the dashboard signs in once instead of storing the key in the browser.
 
 ### Access control and model quality
 
 - Set `ACTIVATE_API_KEY` to protect admin endpoints, and `REQUIRE_API_KEY=true` to require tenant keys on `/predict` and `/feedback`.
 - Keys carry a per-minute quota enforced in Redis, so limits hold across replicas. Raw keys are never stored — only SHA-256 hashes.
 - `POST /feedback` records delayed ground truth; `nebula_model_accuracy` and `nebula_feature_drift_score` expose live quality, and `nebula_alert_*` gauges flag threshold breaches for Grafana.
-- Train on real data with `python model/train.py --dataset data.csv` (header row, numeric features, label last). Lineage (dataset hash, params, baseline) is written to `meta.json` and synced to PostgreSQL.
+- Set `ALERT_WEBHOOK_URL` to push accuracy/drift breaches (and canary rollbacks) to Slack, Discord, Teams, or any JSON endpoint. Prometheus also evaluates `monitoring/alerts.yml`.
+- `POST /admin/api/retrain` (or `RETRAIN_INTERVAL_SECONDS`) trains on labelled predictions plus the base dataset and promotes only when held-out accuracy beats the active version. Every run is recorded in `retrain_runs` with its dataset hash.
+- Canary releases route a percentage of traffic to a candidate; the quality loop pulls the canary automatically once it has `CANARY_MIN_FEEDBACK` labels and misses the accuracy threshold.
+- `/predict` returns `forecast.predicted_cpu` (probability-weighted from the load bands), a trend, and `scale_up` / `hold` / `scale_down` advice with a recommended replica count for `TARGET_CPU_UTILIZATION`.
+- Model bundles are mirrored to PostgreSQL (`model_artifacts`) at boot and after retraining, then restored when the ephemeral container filesystem loses them.
+- Train on real data with `python model/train.py --dataset data.csv` (header row, numeric features, label last). Lineage (dataset hash, params, baseline) is written to `meta.json` and synced to PostgreSQL. Datasets are validated (row count, finite features, at least two classes) before fitting.
 
 ---
 
@@ -276,9 +291,9 @@ graph TD
 
 ## Future Work
 
-- [ ] Canary deployments (gradual traffic shifting)
-- [ ] Model drift detection (data distribution monitoring)
-- [ ] A/B testing between model versions
-- [ ] Automated model retraining trigger
-- [ ] Webhook-based model update notifications
+- [x] Canary deployments (gradual traffic shifting)
+- [x] Model drift detection (data distribution monitoring)
+- [x] Automated model retraining trigger
+- [x] Webhook-based model update notifications
+- [ ] A/B testing between model versions with per-arm reporting
 - [ ] Multi-model serving (deploy >1 model per cluster)

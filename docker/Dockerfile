@@ -15,12 +15,14 @@ RUN pip install --no-cache-dir --upgrade pip \
 FROM python:3.11-slim AS runtime
 WORKDIR /srv/nebula
 ENV PYTHONUNBUFFERED=1 \
-    MODEL_ARTIFACTS_DIR=/srv/nebula/model/artifacts
+    MODEL_ARTIFACTS_DIR=/srv/nebula/model/artifacts \
+    RETRAIN_DATASET_PATH=/srv/nebula/data/datacenter_workload_300s.csv
 RUN groupadd --system nebula && useradd --system --gid nebula nebula
 COPY --from=builder /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
 COPY --from=builder /build/app ./app
 COPY --from=builder /build/model ./model
+COPY --from=builder /build/data ./data
 RUN chown -R nebula:nebula /srv/nebula/model
 USER nebula
 EXPOSE 8000

@@ -28,6 +28,15 @@ async def test_admin_overview_and_predictions(client):
     assert preds.json()["predictions"][0]["model_version"] == "v2"
 
 
+async def test_admin_clear_prediction_log(client):
+    await client.post("/predict", json={"features": [5.1, 3.5, 1.4, 0.2]})
+    assert (await client.get("/admin/api/predictions")).json()["count"] >= 1
+    cleared = await client.delete("/admin/api/predictions")
+    assert cleared.status_code == 200
+    assert cleared.json()["deleted"] >= 1
+    assert (await client.get("/admin/api/predictions")).json()["count"] == 0
+
+
 async def test_admin_flush_cache(client):
     await client.post("/predict", json={"features": [5.1, 3.5, 1.4, 0.2]})
     flushed = await client.post("/admin/api/cache/flush")

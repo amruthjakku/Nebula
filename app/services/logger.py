@@ -68,6 +68,30 @@ ALTER TABLE model_versions ADD COLUMN IF NOT EXISTS created_by TEXT;
 ALTER TABLE model_versions ADD COLUMN IF NOT EXISTS activated_at TIMESTAMPTZ;
 ALTER TABLE predictions ADD COLUMN IF NOT EXISTS actual_label TEXT;
 ALTER TABLE predictions ADD COLUMN IF NOT EXISTS feedback_at TIMESTAMPTZ;
+ALTER TABLE predictions ADD COLUMN IF NOT EXISTS api_key_id INT REFERENCES api_keys(id);
+-- Traffic routing for canary releases: weight 0 means not receiving traffic.
+ALTER TABLE model_versions ADD COLUMN IF NOT EXISTS traffic_weight INT NOT NULL DEFAULT 0;
+-- Artifact backup: the container filesystem is ephemeral, PostgreSQL is not.
+CREATE TABLE IF NOT EXISTS model_artifacts (
+    version TEXT PRIMARY KEY,
+    filename TEXT NOT NULL,
+    sha256 CHAR(64) NOT NULL,
+    content BYTEA NOT NULL,
+    meta_json JSONB,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS retrain_runs (
+    id SERIAL PRIMARY KEY,
+    candidate_version TEXT NOT NULL,
+    base_version TEXT,
+    dataset_hash TEXT,
+    rows INT NOT NULL,
+    accuracy FLOAT,
+    active_accuracy FLOAT,
+    promoted BOOLEAN NOT NULL DEFAULT FALSE,
+    reason TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 """
 
 
@@ -79,6 +103,7 @@ class PredictionLogRow:
     confidence: float
     latency_ms: float
     cache_hit: bool
+    api_key_id: int | None = None
 
 
 class PredictionLogger(Protocol):
@@ -90,6 +115,19 @@ class PredictionLogger(Protocol):
     async def recent_inputs(
         self, limit: int = 200, version: str | None = None
     ) -> list[list[float]]: ...
+    async def labeled_rows(
+        self, limit: int = 5000, version: str | None = None
+    ) -> list[tuple[list[float], str]]: ...
+    async def clear_predictions(self) -> int: ...
+    async def routing(self) -> dict: ...
+    async def set_canary(self, version: str, weight: int) -> dict: ...
+    async def stop_canary(self) -> dict: ...
+    async def save_artifact(self, version: str, filename: str, content: bytes, meta: dict,
+                            sha256: str) -> None: ...
+    async def load_artifact(self, version: str) -> tuple[str, bytes, dict] | None: ...
+    async def artifact_versions(self) -> list[str]: ...
+    async def record_retrain(self, run: dict) -> None: ...
+    async def retrain_history(self, limit: int = 20) -> list[dict]: ...
     async def active_version(self) -> str | None: ...
     async def set_active_version(self, version: str) -> str | None: ...
     async def sync_versions(self, versions) -> None: ...
@@ -132,12 +170,18 @@ class NoopLogger:
         self._active: str | None = None
         self._keys: dict[int, dict] = {}
         self._next_key_id = 1
+        self._canary: str | None = None
+        self._canary_weight = 0
+        self._artifacts: dict[str, tuple[str, bytes, dict]] = {}
+        self._retrains: list[dict] = []
+        self._key_ids: list[int | None] = []
 
     async def log(self, row: PredictionLogRow) -> int:
         prediction_id = self._next_id
         self._next_id += 1
         self.rows.append(row)
         self._ids.append(prediction_id)
+        self._key_ids.append(row.api_key_id)
         return prediction_id
 
     async def feedback(self, prediction_id: int, actual_label: str) -> dict | None:
@@ -190,6 +234,62 @@ class NoopLogger:
     ) -> list[list[float]]:
         rows = [r for r in self.rows if version is None or r.model_version == version]
         return [r.input_features for r in rows[-limit:]]
+
+    async def labeled_rows(
+        self, limit: int = 5000, version: str | None = None
+    ) -> list[tuple[list[float], str]]:
+        out: list[tuple[list[float], str]] = []
+        for pid, row in zip(self._ids, self.rows, strict=True):
+            actual = self._actual.get(pid)
+            if actual is None or (version is not None and row.model_version != version):
+                continue
+            out.append((row.input_features, actual))
+        return out[-limit:]
+
+    async def clear_predictions(self) -> int:
+        count = len(self.rows)
+        self.rows.clear()
+        self._ids.clear()
+        self._actual.clear()
+        self._key_ids.clear()
+        return count
+
+    async def routing(self) -> dict:
+        canary = self._canary if self._canary != self._active else None
+        return {
+            "active": self._active,
+            "canary": canary,
+            "canary_weight": self._canary_weight if canary else 0,
+        }
+
+    async def set_canary(self, version: str, weight: int) -> dict:
+        self._canary = version or None
+        self._canary_weight = max(0, min(int(weight), 100))
+        if self._canary_weight == 0:
+            self._canary = None
+        return await self.routing()
+
+    async def stop_canary(self) -> dict:
+        self._canary = None
+        self._canary_weight = 0
+        return await self.routing()
+
+    async def save_artifact(
+        self, version: str, filename: str, content: bytes, meta: dict, sha256: str
+    ) -> None:
+        self._artifacts[version] = (filename, content, meta)
+
+    async def load_artifact(self, version: str) -> tuple[str, bytes, dict] | None:
+        return self._artifacts.get(version)
+
+    async def artifact_versions(self) -> list[str]:
+        return list(self._artifacts)
+
+    async def record_retrain(self, run: dict) -> None:
+        self._retrains.append(dict(run))
+
+    async def retrain_history(self, limit: int = 20) -> list[dict]:
+        return self._retrains[-limit:][::-1]
 
     async def active_version(self) -> str | None:
         return self._active
@@ -247,7 +347,21 @@ class NoopLogger:
         return {k: v for k, v in self._keys[key_id].items() if k != "key_hash"}
 
     async def list_api_keys(self) -> list[dict]:
-        return [{k: v for k, v in row.items() if k != "key_hash"} for row in self._keys.values()]
+        out = []
+        for row in self._keys.values():
+            counts = [
+                kid
+                for kid in self._key_ids
+                if kid == row["id"]
+            ]
+            out.append(
+                {
+                    **{k: v for k, v in row.items() if k != "key_hash"},
+                    "predictions": len(counts),
+                    "predictions_24h": len(counts),
+                }
+            )
+        return out
 
     async def revoke_api_key(self, key_id: int) -> bool:
         row = self._keys.get(key_id)
@@ -286,8 +400,8 @@ class PostgresLogger:
             """
             INSERT INTO model_versions
                 (version, artifact_path, accuracy, dataset_name, dataset_hash,
-                 git_sha, params_json, metrics_json)
-            VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)
+                 git_sha, params_json, metrics_json, created_by)
+            VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9)
             ON CONFLICT (version) DO UPDATE SET
                 artifact_path = EXCLUDED.artifact_path,
                 accuracy = COALESCE(EXCLUDED.accuracy, model_versions.accuracy),
@@ -295,7 +409,8 @@ class PostgresLogger:
                 dataset_hash = COALESCE(EXCLUDED.dataset_hash, model_versions.dataset_hash),
                 git_sha = COALESCE(EXCLUDED.git_sha, model_versions.git_sha),
                 params_json = COALESCE(EXCLUDED.params_json, model_versions.params_json),
-                metrics_json = COALESCE(EXCLUDED.metrics_json, model_versions.metrics_json)
+                metrics_json = COALESCE(EXCLUDED.metrics_json, model_versions.metrics_json),
+                created_by = COALESCE(EXCLUDED.created_by, model_versions.created_by)
             RETURNING id
             """,
             v.version,
@@ -306,6 +421,7 @@ class PostgresLogger:
             getattr(v, "git_sha", None),
             json.dumps(params) if params is not None else None,
             json.dumps(metrics),
+            getattr(v, "created_by", None),
         )
 
     async def sync_versions(self, versions) -> None:
@@ -354,6 +470,149 @@ class PostgresLogger:
                     raise ValueError(f"Unknown model version: {version!r}")
                 return previous
 
+    async def labeled_rows(
+        self, limit: int = 5000, version: str | None = None
+    ) -> list[tuple[list[float], str]]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT p.input_json, p.actual_label
+                FROM predictions p JOIN model_versions mv ON mv.id = p.model_version_id
+                WHERE p.actual_label IS NOT NULL
+                  AND ($2::text IS NULL OR mv.version = $2)
+                ORDER BY p.id DESC LIMIT $1
+                """,
+                limit,
+                version,
+            )
+        return [(_as_float_list(r["input_json"]), r["actual_label"]) for r in rows]
+
+    async def clear_predictions(self) -> int:
+        async with self._pool.acquire() as conn:
+            result = await conn.execute("DELETE FROM predictions")
+        return int(result.split()[-1])
+
+    async def routing(self) -> dict:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT version, is_active, traffic_weight FROM model_versions
+                WHERE is_active OR traffic_weight > 0
+                """
+            )
+        active = next((r["version"] for r in rows if r["is_active"]), None)
+        canary = next(
+            (
+                r
+                for r in rows
+                if not r["is_active"] and r["traffic_weight"] > 0 and r["version"] != active
+            ),
+            None,
+        )
+        return {
+            "active": active,
+            "canary": canary["version"] if canary else None,
+            "canary_weight": int(canary["traffic_weight"]) if canary else 0,
+        }
+
+    async def set_canary(self, version: str, weight: int) -> dict:
+        weight = max(0, min(int(weight), 100))
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                exists = await conn.fetchval(
+                    "SELECT 1 FROM model_versions WHERE version = $1", version
+                )
+                if not exists:
+                    raise ValueError(f"Unknown model version: {version!r}")
+                current = await conn.fetchval(
+                    "SELECT version FROM model_versions WHERE is_active LIMIT 1"
+                )
+                if version == current:
+                    raise ValueError("Cannot canary the active version")
+                await conn.execute(
+                    "UPDATE model_versions SET traffic_weight = 0 WHERE traffic_weight > 0"
+                )
+                if weight > 0:
+                    await conn.execute(
+                        "UPDATE model_versions SET traffic_weight = $2 WHERE version = $1",
+                        version,
+                        weight,
+                    )
+        return await self.routing()
+
+    async def stop_canary(self) -> dict:
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE model_versions SET traffic_weight = 0 WHERE traffic_weight > 0"
+            )
+        return await self.routing()
+
+    async def save_artifact(
+        self, version: str, filename: str, content: bytes, meta: dict, sha256: str
+    ) -> None:
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                """
+                INSERT INTO model_artifacts (version, filename, sha256, content, meta_json)
+                VALUES ($1, $2, $3, $4, $5::jsonb)
+                ON CONFLICT (version) DO UPDATE SET
+                    filename = EXCLUDED.filename,
+                    sha256 = EXCLUDED.sha256,
+                    content = EXCLUDED.content,
+                    meta_json = EXCLUDED.meta_json,
+                    created_at = now()
+                """,
+                version,
+                filename,
+                sha256,
+                content,
+                json.dumps(meta),
+            )
+
+    async def load_artifact(self, version: str) -> tuple[str, bytes, dict] | None:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT filename, content, meta_json FROM model_artifacts WHERE version = $1",
+                version,
+            )
+        if row is None:
+            return None
+        return row["filename"], bytes(row["content"]), _json_value(row["meta_json"]) or {}
+
+    async def artifact_versions(self) -> list[str]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch("SELECT version FROM model_artifacts ORDER BY version")
+        return [r["version"] for r in rows]
+
+    async def record_retrain(self, run: dict) -> None:
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                """
+                INSERT INTO retrain_runs
+                    (candidate_version, base_version, dataset_hash, rows, accuracy,
+                     active_accuracy, promoted, reason)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                """,
+                run["candidate_version"],
+                run.get("base_version"),
+                run.get("dataset_hash"),
+                run["rows"],
+                run.get("accuracy"),
+                run.get("active_accuracy"),
+                bool(run.get("promoted")),
+                run.get("reason"),
+            )
+
+    async def retrain_history(self, limit: int = 20) -> list[dict]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT * FROM retrain_runs ORDER BY id DESC LIMIT $1", limit
+            )
+        return [
+            {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in r.items()}
+            for r in rows
+        ]
+
     async def log(self, row: PredictionLogRow) -> int | None:
         try:
             async with self._pool.acquire() as conn:
@@ -370,8 +629,9 @@ class PostgresLogger:
                 return await conn.fetchval(
                     """
                     INSERT INTO predictions
-                        (model_version_id, input_json, output_json, latency_ms, cache_hit)
-                    VALUES ($1, $2::jsonb, $3::jsonb, $4, $5)
+                        (model_version_id, input_json, output_json, latency_ms, cache_hit,
+                         api_key_id)
+                    VALUES ($1, $2::jsonb, $3::jsonb, $4, $5, $6)
                     RETURNING id
                     """,
                     vid,
@@ -379,6 +639,7 @@ class PostgresLogger:
                     json.dumps({"label": row.output_label, "confidence": row.confidence}),
                     row.latency_ms,
                     row.cache_hit,
+                    row.api_key_id,
                 )
         except Exception:
             logger.warning("PostgreSQL prediction log failed", exc_info=True)
@@ -531,11 +792,22 @@ class PostgresLogger:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """
-                SELECT id, name, quota_per_minute, is_active, created_at, last_used_at
-                FROM api_keys ORDER BY id
+                SELECT k.id, k.name, k.quota_per_minute, k.is_active, k.created_at,
+                       k.last_used_at, count(p.id) AS predictions,
+                       count(p.id) FILTER (
+                           WHERE p.created_at > now() - interval '24 hours'
+                       ) AS predictions_24h
+                FROM api_keys k LEFT JOIN predictions p ON p.api_key_id = k.id
+                GROUP BY k.id ORDER BY k.id
                 """
             )
-        return [dict(r) for r in rows]
+        out = []
+        for r in rows:
+            row = dict(r)
+            row["predictions"] = int(row.get("predictions") or 0)
+            row["predictions_24h"] = int(row.get("predictions_24h") or 0)
+            out.append(row)
+        return out
 
     async def revoke_api_key(self, key_id: int) -> bool:
         async with self._pool.acquire() as conn:

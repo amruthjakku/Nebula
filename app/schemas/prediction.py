@@ -19,6 +19,12 @@ class PredictionRequest(BaseModel):
         default=None,
         description="Optional explicit model version; defaults to the active version.",
     )
+    current_replicas: int = Field(
+        default=1,
+        ge=1,
+        le=1000,
+        description="Replicas currently serving this workload (for the scaling advice).",
+    )
 
     @field_validator("features")
     @classmethod
@@ -29,6 +35,18 @@ class PredictionRequest(BaseModel):
         return value
 
 
+class Forecast(BaseModel):
+    predicted_cpu: float
+    predicted_cpu_pct: float
+    trend: float
+    action: str
+    recommended_replicas: int
+    current_replicas: int
+    target_utilization: float
+    reason: str
+    method: str
+
+
 class PredictionResponse(BaseModel):
     label: str
     confidence: float
@@ -37,6 +55,10 @@ class PredictionResponse(BaseModel):
     latency_ms: float
     prediction_id: int | None = Field(
         default=None, description="Use with POST /feedback to report the true label."
+    )
+    canary: bool = Field(default=False, description="Served by the canary version.")
+    forecast: Forecast | None = Field(
+        default=None, description="Numeric CPU forecast + advisory replica count."
     )
 
 
@@ -86,3 +108,12 @@ class ApiKeyInfo(BaseModel):
 
 class ApiKeyCreated(ApiKeyInfo):
     key: str = Field(..., description="Shown once; store it securely.")
+
+
+class AdminLogin(BaseModel):
+    password: str = Field(..., min_length=1)
+
+
+class CanaryRequest(BaseModel):
+    version: str = Field(..., min_length=1)
+    weight: int = Field(default=10, ge=1, le=100)

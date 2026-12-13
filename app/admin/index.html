@@ -51,7 +51,9 @@
     <a class="nav" href="https://nebula-grafana.onrender.com/d/nebula" target="_blank" rel="noreferrer">Grafana</a>
     <a class="nav" href="/docs" target="_blank" rel="noreferrer">API docs</a>
     <a class="nav" href="/health" target="_blank" rel="noreferrer">Health</a>
-    <input id="apikey" type="password" placeholder="X-API-Key (if set)" size="22">
+    <input id="apikey" type="password" placeholder="Admin key (optional)" size="20">
+    <button id="signin" class="secondary">Sign in</button>
+    <span class="sub" id="authstate"></span>
     <button id="refresh">Refresh</button>
     <button id="flush" class="secondary">Flush cache</button>
   </div>
@@ -86,6 +88,24 @@
   </section>
 
   <section class="panel">
+    <h2>Operations</h2>
+    <div class="row">
+      <button id="retrain">Retrain from feedback</button>
+      <button id="backup" class="secondary">Back up artifacts</button>
+      <button id="clearlog" class="secondary">Clear prediction log</button>
+      <span class="sub" id="opsmsg"></span>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <input id="canary-version" placeholder="version (e.g. v3)" size="14">
+      <input id="canary-weight" type="number" value="10" min="1" max="100" style="width:90px">
+      <button id="canary-start" class="secondary">Start canary</button>
+      <button id="canary-stop" class="secondary">Stop canary</button>
+      <span class="sub" id="routing"></span>
+    </div>
+    <div class="sub" id="retrain-history" style="margin-top:8px"></div>
+  </section>
+
+  <section class="panel">
     <h2>Model versions</h2>
     <table><thead><tr><th>Version</th><th>Status</th><th>Accuracy</th><th>Artifact</th><th>Action</th></tr></thead>
     <tbody id="versions"></tbody></table>
@@ -105,7 +125,7 @@
       <button type="submit">Create key</button>
     </form>
     <div id="newkey" class="sub" style="margin:8px 0"></div>
-    <table><thead><tr><th>ID</th><th>Name</th><th>Quota/min</th><th>Status</th><th>Last used</th><th></th></tr></thead>
+    <table><thead><tr><th>ID</th><th>Name</th><th>Quota/min</th><th>Status</th><th>Predictions</th><th>Last used</th><th></th></tr></thead>
     <tbody id="keys"></tbody></table>
   </section>
 
@@ -116,12 +136,12 @@
 </main>
 <script>
 const $ = s => document.querySelector(s);
-const key = () => $('#apikey').value || localStorage.getItem('nebula_admin_key') || '';
-$('#apikey').addEventListener('change', e => localStorage.setItem('nebula_admin_key', e.target.value));
-$('#apikey').value = localStorage.getItem('nebula_admin_key') || '';
+const key = () => $('#apikey').value || '';
 
 async function api(path, opts = {}) {
-  const res = await fetch(path, { ...opts, headers: { 'X-API-Key': key(), ...(opts.headers || {}) } });
+  const headers = { ...(opts.headers || {}) };
+  if (key()) headers['X-API-Key'] = key();
+  const res = await fetch(path, { ...opts, headers });
   if (!res.ok) throw new Error(`${path} → ${res.status} ${await res.text()}`);
   return res.json();
 }
@@ -160,7 +180,7 @@ async function refresh() {
       `<span class="sub">correct ${q.correct ?? 0} / ${q.labeled ?? 0} labeled · avg confidence ${q.avg_confidence != null ? (q.avg_confidence * 100).toFixed(1) + '%' : '—'}</span>`;
     const av = (o.versions || []).find(v => v.is_active) || (o.versions || [])[0];
     $('#lineage').textContent = av
-      ? `active ${av.version} · dataset ${av.dataset_name || '—'} · hash ${av.dataset_hash || '—'} · git ${av.git_sha || '—'} · params ${JSON.stringify(av.params || {})}`
+      ? `active ${av.version} · dataset ${av.dataset_name || '—'} · hash ${av.dataset_hash || '—'} · git ${av.git_sha || '—'} · trained by ${av.created_by || '—'} · params ${JSON.stringify(av.params || {})}`
       : 'no model artifacts';
     const now = performance.now();
     const requests = Number(m['nebula_requests_total'] ?? 0);
@@ -183,7 +203,17 @@ async function refresh() {
       card('Cache TTL s', o.cache_ttl_seconds) +
       card('Live accuracy', q.accuracy != null ? (q.accuracy * 100).toFixed(1) + '%' : '—') +
       card('Feature drift', q.drift_score != null ? q.drift_score.toFixed(2) : '—') +
-      card('Feedback labels', q.labeled ?? 0);
+      card('Feedback labels', q.labeled ?? 0) +
+      card('Canary', o.routing?.canary ? `${o.routing.canary} @ ${o.routing.canary_weight}%` : '—') +
+      card('Alert webhook', o.alerting?.webhook_configured ? 'configured' : 'not set');
+
+    $('#routing').textContent = o.routing?.canary
+      ? `active ${o.routing.active || '—'} · canary ${o.routing.canary} at ${o.routing.canary_weight}%`
+      : `active ${o.routing?.active || o.active_version || '—'} · no canary`;
+    $('#retrain-history').textContent = (o.retrain_history || []).length
+      ? 'Recent retrains: ' + o.retrain_history.map(x =>
+          `${x.candidate_version} ${x.promoted ? 'promoted' : 'rejected'} (${x.accuracy ?? '—'})`).join(' · ')
+      : 'No retrains yet — label some predictions, then retrain.';
 
     $('#versions').innerHTML = o.versions.map(v => `<tr>
       <td>${esc(v.version)}</td>
@@ -229,10 +259,11 @@ async function loadKeys() {
     $('#keys').innerHTML = d.keys.map(k => `<tr>
       <td>${k.id}</td><td>${esc(k.name)}</td><td>${k.quota_per_minute}</td>
       <td>${k.is_active ? '<span class="badge on">active</span>' : '<span class="badge">revoked</span>'}</td>
+      <td>${k.predictions ?? 0} <span class="sub">(${k.predictions_24h ?? 0}/24h)</span></td>
       <td>${esc(k.last_used_at || '—')}</td>
       <td>${k.is_active ? `<button class="secondary" onclick="revokeKey(${k.id})">Revoke</button>` : ''}</td></tr>`).join('')
-      || '<tr><td colspan="6">No keys yet — predictions are open.</td></tr>';
-  } catch (e) { $('#keys').innerHTML = `<tr><td colspan="6">${esc(e.message)}</td></tr>`; }
+      || '<tr><td colspan="7">No keys yet — predictions are open.</td></tr>';
+  } catch (e) { $('#keys').innerHTML = `<tr><td colspan="7">${esc(e.message)}</td></tr>`; }
 }
 
 async function revokeKey(id) {
@@ -259,6 +290,66 @@ $('#feedback').addEventListener('submit', async e => {
     alert(`Recorded ${r.correct ? 'correct' : 'incorrect'} (accuracy ${r.accuracy ?? '—'})`);
     refresh();
   } catch (err) { $('#err').textContent = err.message; }
+});
+
+$('#signin').addEventListener('click', async () => {
+  try {
+    const res = await fetch('/admin/api/login', { method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ password: $('#apikey').value }) });
+    if (!res.ok) throw new Error('Sign-in failed');
+    $('#apikey').value = '';
+    $('#authstate').textContent = 'signed in';
+    refresh(); loadKeys();
+  } catch (e) { $('#err').textContent = e.message; }
+});
+
+$('#retrain').addEventListener('click', async () => {
+  if (!confirm('Retrain on labelled feedback? Promotion only happens if accuracy improves.')) return;
+  try {
+    $('#opsmsg').textContent = 'training…';
+    const r = await api('/admin/api/retrain', { method: 'POST' });
+    $('#opsmsg').textContent = r.trained
+      ? `${r.candidate_version} ${r.promoted ? 'promoted' : 'not promoted'} — ${r.candidate_accuracy} vs ${r.active_accuracy ?? '—'}`
+      : r.reason;
+    refresh();
+  } catch (e) { $('#err').textContent = e.message; $('#opsmsg').textContent = ''; }
+});
+
+$('#backup').addEventListener('click', async () => {
+  try {
+    const r = await api('/admin/api/artifacts/backup', { method: 'POST' });
+    $('#opsmsg').textContent = `Backed up ${r.backed_up.length} artifact(s)`;
+  } catch (e) { $('#err').textContent = e.message; }
+});
+
+$('#clearlog').addEventListener('click', async () => {
+  if (!confirm('Delete the entire prediction log and its feedback labels?')) return;
+  try {
+    const r = await api('/admin/api/predictions', { method: 'DELETE' });
+    $('#opsmsg').textContent = `Deleted ${r.deleted} prediction(s)`;
+    refresh();
+  } catch (e) { $('#err').textContent = e.message; }
+});
+
+$('#canary-start').addEventListener('click', async () => {
+  const version = $('#canary-version').value.trim();
+  if (!version) { $('#err').textContent = 'Enter a version to canary'; return; }
+  try {
+    const r = await api('/admin/api/canary', { method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ version, weight: Number($('#canary-weight').value) }) });
+    $('#opsmsg').textContent = `Canary ${r.canary} at ${r.canary_weight}%`;
+    refresh();
+  } catch (e) { $('#err').textContent = e.message; }
+});
+
+$('#canary-stop').addEventListener('click', async () => {
+  try {
+    await api('/admin/api/canary', { method: 'DELETE' });
+    $('#opsmsg').textContent = 'Canary stopped';
+    refresh();
+  } catch (e) { $('#err').textContent = e.message; }
 });
 
 loadKeys();

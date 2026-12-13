@@ -16,6 +16,7 @@ import joblib
 class Prediction:
     label: str
     confidence: float
+    probabilities: dict[str, float] | None = None
 
 
 class ModelLoader(ABC):
@@ -55,7 +56,12 @@ class SklearnLoader(ModelLoader):
             self.load()
         label = self._model.predict([features])[0]
         confidence = 0.0
+        probabilities: dict[str, float] | None = None
         if hasattr(self._model, "predict_proba"):
             proba = self._model.predict_proba([features])[0]
             confidence = float(max(proba))
-        return Prediction(label=str(label), confidence=confidence)
+            classes = self._classes or [str(c) for c in self._model.classes_]
+            probabilities = {
+                str(cls): float(prob) for cls, prob in zip(classes, proba, strict=False)
+            }
+        return Prediction(label=str(label), confidence=confidence, probabilities=probabilities)

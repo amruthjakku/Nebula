@@ -32,6 +32,7 @@ class ModelVersion:
     git_sha: str | None = None
     params: dict | None = None
     baseline: dict | None = None
+    created_by: str | None = None
 
 
 class ModelRegistry:
@@ -67,6 +68,7 @@ class ModelRegistry:
                 or os.getenv("RENDER_GIT_COMMIT"),
                 params=meta.get("params"),
                 baseline=meta.get("baseline"),
+                created_by=meta.get("created_by"),
             )
         # Flat-file fallback: <version>.joblib directly under artifacts_dir.
         for artifact in sorted(self.artifacts_dir.glob("*.joblib")):

@@ -12,6 +12,9 @@ from model.train import train_all
 def artifacts_dir(tmp_path_factory) -> str:
     path = tmp_path_factory.mktemp("artifacts")
     train_all(path)
+    # Tests exercise serving/rollback semantics, not the promotion gate; pin the
+    # iris smoke model to v2 so they do not depend on split-noise accuracy.
+    (path / "active.txt").write_text("v2", encoding="utf-8")
     return str(path)
 
 
