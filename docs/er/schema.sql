@@ -5,6 +5,14 @@ CREATE TABLE IF NOT EXISTS model_versions (
     artifact_path TEXT NOT NULL,
     is_active BOOLEAN NOT NULL DEFAULT FALSE,
     accuracy FLOAT,
+    dataset_name TEXT,
+    dataset_hash TEXT,
+    git_sha TEXT,
+    params_json JSONB,
+    metrics_json JSONB,
+    stage TEXT NOT NULL DEFAULT 'production',
+    created_by TEXT,
+    activated_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -15,6 +23,8 @@ CREATE TABLE IF NOT EXISTS predictions (
     output_json JSONB NOT NULL,
     latency_ms FLOAT NOT NULL,
     cache_hit BOOLEAN NOT NULL DEFAULT FALSE,
+    actual_label TEXT,
+    feedback_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_predictions_version_time
@@ -30,4 +40,15 @@ CREATE TABLE IF NOT EXISTS deployments (
     status TEXT NOT NULL,
     model_version_id INT REFERENCES model_versions(id),
     deployed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Multi-tenant access: only the sha256 of a key is stored.
+CREATE TABLE IF NOT EXISTS api_keys (
+    id SERIAL PRIMARY KEY,
+    name TEXT NOT NULL,
+    key_hash CHAR(64) UNIQUE NOT NULL,
+    quota_per_minute INT NOT NULL DEFAULT 60,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_used_at TIMESTAMPTZ
 );

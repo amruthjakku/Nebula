@@ -194,16 +194,28 @@ helm upgrade nebula ./helm
 |--------|------|-------------|
 | `GET` | `/health` | Health check |
 | `GET` | `/ready` | Readiness probe |
-| `POST` | `/predict` | Run model inference |
+| `POST` | `/predict` | Run model inference (returns `prediction_id`) |
+| `POST` | `/feedback` | Attach the true label to a prediction |
 | `GET` | `/models` | List available model versions |
 | `POST` | `/models/activate` | Switch active model version |
 | `GET` | `/metrics` | Prometheus metrics |
 | `GET` | `/admin` | Admin dashboard UI (manage & monitor everything) |
-| `GET` | `/admin/api/overview` | Backends, versions, metrics snapshot, prediction stats |
+| `GET` | `/admin/api/overview` | Backends, versions + lineage, metrics, prediction stats, quality |
+| `GET` | `/admin/api/quality` | Live accuracy, drift score, baseline, alert thresholds |
 | `GET` | `/admin/api/predictions` | Recent prediction log rows |
 | `POST` | `/admin/api/cache/flush` | Flush prediction cache |
+| `GET` | `/admin/api/keys` | List API keys (hashes are never returned) |
+| `POST` | `/admin/api/keys` | Create a key; the raw value is shown once |
+| `DELETE` | `/admin/api/keys/{id}` | Revoke a key |
 
-The admin UI (`/admin`) shows system status cards, lets you activate/rollback model versions, flush the cache, and inspect recent predictions + metrics. When `ACTIVATE_API_KEY` is set, admin data and mutating endpoints require the `X-API-Key` header (the UI has a key field that persists it locally).
+The admin UI (`/admin`) shows system status cards, live activity charts, model quality/lineage, API-key management, model activation/rollback, cache flush, and recent predictions + metrics. When `ACTIVATE_API_KEY` is set, admin data and mutating endpoints require the `X-API-Key` header (the UI has a key field that persists it locally).
+
+### Access control and model quality
+
+- Set `ACTIVATE_API_KEY` to protect admin endpoints, and `REQUIRE_API_KEY=true` to require tenant keys on `/predict` and `/feedback`.
+- Keys carry a per-minute quota enforced in Redis, so limits hold across replicas. Raw keys are never stored — only SHA-256 hashes.
+- `POST /feedback` records delayed ground truth; `nebula_model_accuracy` and `nebula_feature_drift_score` expose live quality, and `nebula_alert_*` gauges flag threshold breaches for Grafana.
+- Train on real data with `python model/train.py --dataset data.csv` (header row, numeric features, label last). Lineage (dataset hash, params, baseline) is written to `meta.json` and synced to PostgreSQL.
 
 ---
 

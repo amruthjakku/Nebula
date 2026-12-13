@@ -13,6 +13,7 @@ zero-downtime. Loaded models are cached per version.
 """
 
 import json
+import os
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -61,7 +62,9 @@ class ModelRegistry:
                 accuracy=meta.get("accuracy"),
                 dataset_name=meta.get("dataset_name"),
                 dataset_hash=meta.get("dataset_hash"),
-                git_sha=meta.get("git_sha"),
+                git_sha=meta.get("git_sha")
+                or os.getenv("GIT_SHA")
+                or os.getenv("RENDER_GIT_COMMIT"),
                 params=meta.get("params"),
                 baseline=meta.get("baseline"),
             )
