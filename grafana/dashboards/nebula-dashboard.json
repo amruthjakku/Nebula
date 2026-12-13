@@ -1,0 +1,48 @@
+{
+  "uid": "nebula",
+  "title": "Nebula — MLOps Platform",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1, "title": "Request rate (RPS)", "type": "timeseries", "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "targets": [{"expr": "sum(rate(nebula_requests_total[1m]))", "legendFormat": "rps"}]
+    },
+    {
+      "id": 2, "title": "Latency p50 / p95 / p99", "type": "timeseries", "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "targets": [
+        {"expr": "histogram_quantile(0.50, sum(rate(nebula_request_duration_seconds_bucket[1m])) by (le))", "legendFormat": "p50"},
+        {"expr": "histogram_quantile(0.95, sum(rate(nebula_request_duration_seconds_bucket[1m])) by (le))", "legendFormat": "p95"},
+        {"expr": "histogram_quantile(0.99, sum(rate(nebula_request_duration_seconds_bucket[1m])) by (le))", "legendFormat": "p99"}
+      ]
+    },
+    {
+      "id": 3, "title": "Cache hit ratio", "type": "timeseries", "gridPos": {"x": 0, "y": 8, "w": 8, "h": 8},
+      "targets": [{"expr": "nebula_cache_hit_ratio", "legendFormat": "hit ratio"}]
+    },
+    {
+      "id": 4, "title": "Predictions by model version", "type": "timeseries", "gridPos": {"x": 8, "y": 8, "w": 8, "h": 8},
+      "targets": [{"expr": "sum(rate(nebula_predictions_by_version_total[1m])) by (model_version)", "legendFormat": "{{model_version}}"}]
+    },
+    {
+      "id": 5, "title": "Pod CPU / memory (cluster only)", "type": "timeseries", "gridPos": {"x": 16, "y": 8, "w": 8, "h": 8},
+      "targets": [
+        {"expr": "sum(rate(container_cpu_usage_seconds_total{pod=~\"nebula-.*\"}[1m]))", "legendFormat": "cpu cores"},
+        {"expr": "sum(container_memory_working_set_bytes{pod=~\"nebula-.*\"}) / 1024 / 1024", "legendFormat": "mem MB"}
+      ]
+    },
+    {
+      "id": 6, "title": "HPA replica count (cluster only)", "type": "timeseries", "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8},
+      "targets": [{"expr": "kube_horizontalpodautoscaler_status_current_replicas{horizontalpodautoscaler=\"nebula\"}", "legendFormat": "replicas"}]
+    },
+    {
+      "id": 7, "title": "Cache hits vs misses", "type": "timeseries", "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8},
+      "targets": [
+        {"expr": "rate(nebula_cache_hits_total[1m])", "legendFormat": "hits/s"},
+        {"expr": "rate(nebula_cache_misses_total[1m])", "legendFormat": "misses/s"}
+      ]
+    }
+  ]
+}
