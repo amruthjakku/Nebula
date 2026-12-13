@@ -147,6 +147,11 @@ async def overview(
         logger.warning("Admin overview: quality failed", exc_info=True)
         quality = None
 
+    try:
+        database_ok = await db_logger.ping()
+    except Exception:
+        database_ok = False
+
     return {
         "app": {"name": "nebula", "version": __version__, "environment": settings.environment},
         "active_version": active,
@@ -154,6 +159,7 @@ async def overview(
         "versions": versions,
         "cache_backend": request.app.state.cache.backend,
         "predictions_log_backend": db_logger.backend,
+        "database_ok": database_ok,
         "cache_ttl_seconds": settings.cache_ttl_seconds,
         "metrics": snapshot_metrics(),
         "prediction_stats": stats,
@@ -289,7 +295,13 @@ async def artifacts_backup(
     settings: Settings = Depends(app_settings),
 ) -> dict:
     _require_admin(request, x_api_key, settings)
-    return await backup_artifacts(request.app.state.registry, request.app.state.prediction_logger)
+    try:
+        return await backup_artifacts(
+            request.app.state.registry, request.app.state.prediction_logger
+        )
+    except Exception as exc:
+        logger.warning("Artifact backup failed", exc_info=True)
+        raise HTTPException(status_code=503, detail=f"Artifact store unavailable: {exc}") from exc
 
 
 @router.get("/artifacts")
@@ -299,7 +311,11 @@ async def artifacts_index(
     settings: Settings = Depends(app_settings),
 ) -> dict:
     _require_admin(request, x_api_key, settings)
-    versions = await request.app.state.prediction_logger.artifact_versions()
+    try:
+        versions = await request.app.state.prediction_logger.artifact_versions()
+    except Exception as exc:
+        logger.warning("Artifact index failed", exc_info=True)
+        raise HTTPException(status_code=503, detail=f"Artifact store unavailable: {exc}") from exc
     return {"count": len(versions), "versions": versions}
 
 

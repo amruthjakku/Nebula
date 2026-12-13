@@ -196,6 +196,7 @@ async function refresh() {
       card('Active model', o.active_version || '—') +
       card('Cache backend', o.cache_backend) +
       card('Log backend', o.predictions_log_backend) +
+      card('Database', o.database_ok === false ? 'unavailable' : 'connected') +
       card('Requests', m['nebula_requests_total'] ?? 0) +
       card('Cache hit ratio', m['nebula_cache_hit_ratio'] != null ? (m['nebula_cache_hit_ratio']*100).toFixed(1)+'%' : '—') +
       card('Predictions logged', s.total ?? 0) +
