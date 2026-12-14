@@ -18,6 +18,7 @@ async def test_dev_page_served(client):
     assert "Create account" in resp.text
     assert "/dev/api/register" in resp.text
     assert "formatValidation" in resp.text  # friendly 422 messages, not raw JSON
+    assert "Unexpected HTML response" in resp.text  # never dump proxy login HTML
 
 
 async def test_dev_requires_key(client):

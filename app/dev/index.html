@@ -298,7 +298,11 @@ async function errorMessage(res) {
       if (Array.isArray(detail)) return formatValidation(detail);
       if (detail != null) return JSON.stringify(detail);
     } catch { /* not JSON — fall through to raw text */ }
-    return text;
+    // A proxy/login page returning HTML is never a useful error message.
+    if (/^\s*<(!doctype|html|head|body|div|style|script)/i.test(text)) {
+      return `Unexpected HTML response (server or proxy login page) — status ${res.status}`;
+    }
+    return text.slice(0, 300);
   }
   return '';
 }
