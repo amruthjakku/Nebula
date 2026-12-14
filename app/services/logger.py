@@ -14,7 +14,7 @@ import asyncio
 import json
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 logger = logging.getLogger(__name__)
@@ -81,6 +81,15 @@ CREATE TABLE IF NOT EXISTS model_artifacts (
     meta_json JSONB,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    username TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'developer',
+    api_key_id INT REFERENCES api_keys(id),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS retrain_runs (
     id SERIAL PRIMARY KEY,
     candidate_version TEXT NOT NULL,
@@ -136,7 +145,17 @@ class PredictionLogger(Protocol):
     async def list_api_keys(self) -> list[dict]: ...
     async def revoke_api_key(self, key_id: int) -> bool: ...
     async def validate_api_key(self, key_hash: str) -> dict | None: ...
+    async def lookup_api_key(self, key_hash: str) -> dict | None: ...
     async def any_api_keys(self) -> bool: ...
+    async def usage_by_key(self, key_id: int) -> dict: ...
+    async def recent_by_key(self, key_id: int, limit: int = 20) -> list[dict]: ...
+    async def hourly_by_key(self, key_id: int, hours: int = 24) -> list[dict]: ...
+    async def create_user(
+        self, username: str, password_hash: str, role: str = "developer"
+    ) -> dict | None: ...
+    async def get_user(self, username: str) -> dict | None: ...
+    async def get_api_key(self, key_id: int) -> dict | None: ...
+    async def set_user_api_key(self, user_id: int, api_key_id: int) -> None: ...
     async def ping(self) -> bool: ...
     async def close(self) -> None: ...
 
@@ -158,6 +177,24 @@ def _as_float_list(value) -> list[float]:
     return [float(v) for v in (value or [])]
 
 
+def _hour_buckets(pairs: list[tuple[datetime, int]], hours: int) -> list[dict]:
+    """Zero-fill hourly totals so charts have a fixed-width series."""
+    current = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    start = current - timedelta(hours=hours - 1)
+    counts: dict[datetime, int] = {}
+    for ts, count in pairs:
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=UTC)
+        counts[ts.astimezone(UTC).replace(minute=0, second=0, microsecond=0)] = int(count)
+    return [
+        {
+            "hour": (start + timedelta(hours=index)).isoformat(),
+            "count": counts.get(start + timedelta(hours=index), 0),
+        }
+        for index in range(hours)
+    ]
+
+
 class NoopLogger:
     """In-memory implementation used in dev/tests and when PostgreSQL is down."""
 
@@ -171,6 +208,8 @@ class NoopLogger:
         self._active: str | None = None
         self._keys: dict[int, dict] = {}
         self._next_key_id = 1
+        self._users: dict[str, dict] = {}
+        self._next_user_id = 1
         self._canary: str | None = None
         self._canary_weight = 0
         self._artifacts: dict[str, tuple[str, bytes, dict]] = {}
@@ -378,8 +417,93 @@ class NoopLogger:
                 return {k: v for k, v in row.items() if k != "key_hash"}
         return None
 
+    async def lookup_api_key(self, key_hash: str) -> dict | None:
+        for row in self._keys.values():
+            if row["key_hash"] == key_hash and row["is_active"]:
+                return {k: v for k, v in row.items() if k != "key_hash"}
+        return None
+
     async def any_api_keys(self) -> bool:
         return any(row["is_active"] for row in self._keys.values())
+
+    # -- users ----------------------------------------------------------
+    async def create_user(
+        self, username: str, password_hash: str, role: str = "developer"
+    ) -> dict | None:
+        if username in self._users:
+            return None
+        user_id = self._next_user_id
+        self._next_user_id += 1
+        self._users[username] = {
+            "id": user_id,
+            "username": username,
+            "password_hash": password_hash,
+            "role": role,
+            "api_key_id": None,
+            "is_active": True,
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+        return dict(self._users[username])
+
+    async def get_user(self, username: str) -> dict | None:
+        row = self._users.get(username)
+        return dict(row) if row and row["is_active"] else None
+
+    async def get_api_key(self, key_id: int) -> dict | None:
+        row = self._keys.get(key_id)
+        if row is None or not row["is_active"]:
+            return None
+        return {k: v for k, v in row.items() if k != "key_hash"}
+
+    async def set_user_api_key(self, user_id: int, api_key_id: int) -> None:
+        for row in self._users.values():
+            if row["id"] == user_id:
+                row["api_key_id"] = api_key_id
+
+    def _key_rows(self, key_id: int) -> list[tuple[int, PredictionLogRow]]:
+        return [
+            (pid, row)
+            for pid, kid, row in zip(self._ids, self._key_ids, self.rows, strict=True)
+            if kid == key_id
+        ]
+
+    async def usage_by_key(self, key_id: int) -> dict:
+        pairs = self._key_rows(key_id)
+        labeled = [pid for pid, _ in pairs if pid in self._actual]
+        correct = sum(
+            1 for pid, row in pairs if self._actual.get(pid) == row.output_label
+        )
+        latency = sum(row.latency_ms for _, row in pairs)
+        return {
+            "total_predictions": len(pairs),
+            "predictions_24h": len(pairs),
+            "labeled": len(labeled),
+            "correct": correct,
+            "accuracy": round(correct / len(labeled), 4) if labeled else None,
+            "cache_hits": sum(1 for _, row in pairs if row.cache_hit),
+            "avg_latency_ms": round(latency / len(pairs), 3) if pairs else 0.0,
+        }
+
+    async def recent_by_key(self, key_id: int, limit: int = 20) -> list[dict]:
+        now = datetime.now(UTC).isoformat()
+        return [
+            {
+                "id": pid,
+                "model_version": row.model_version,
+                "input": {"features": row.input_features},
+                "output": {"label": row.output_label, "confidence": row.confidence},
+                "actual_label": self._actual.get(pid),
+                "latency_ms": row.latency_ms,
+                "cache_hit": row.cache_hit,
+                "created_at": now,
+            }
+            for pid, row in list(reversed(self._key_rows(key_id)))[:limit]
+        ]
+
+    async def hourly_by_key(self, key_id: int, hours: int = 24) -> list[dict]:
+        count = len(self._key_rows(key_id))
+        pairs = [(datetime.now(UTC), count)] if count else []
+        return _hour_buckets(pairs, hours)
 
     async def ping(self) -> bool:
         return True
@@ -829,11 +953,143 @@ class PostgresLogger:
             )
         return dict(row) if row else None
 
+    async def lookup_api_key(self, key_hash: str) -> dict | None:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT id, name, quota_per_minute, is_active, created_at, last_used_at
+                FROM api_keys WHERE key_hash = $1 AND is_active
+                """,
+                key_hash,
+            )
+        return dict(row) if row else None
+
     async def any_api_keys(self) -> bool:
         async with self._pool.acquire() as conn:
             return bool(
                 await conn.fetchval("SELECT EXISTS (SELECT 1 FROM api_keys WHERE is_active)")
             )
+
+    # -- users ----------------------------------------------------------
+    async def create_user(
+        self, username: str, password_hash: str, role: str = "developer"
+    ) -> dict | None:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                INSERT INTO users (username, password_hash, role)
+                VALUES ($1, $2, $3)
+                ON CONFLICT (username) DO NOTHING
+                RETURNING id, username, role, api_key_id, is_active, created_at
+                """,
+                username,
+                password_hash,
+                role,
+            )
+        return dict(row) if row else None
+
+    async def get_user(self, username: str) -> dict | None:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT id, username, password_hash, role, api_key_id, is_active, created_at
+                FROM users WHERE username = $1 AND is_active
+                """,
+                username,
+            )
+        return dict(row) if row else None
+
+    async def get_api_key(self, key_id: int) -> dict | None:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT id, name, quota_per_minute, is_active, created_at, last_used_at
+                FROM api_keys WHERE id = $1 AND is_active
+                """,
+                key_id,
+            )
+        return dict(row) if row else None
+
+    async def set_user_api_key(self, user_id: int, api_key_id: int) -> None:
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE users SET api_key_id = $1 WHERE id = $2", api_key_id, user_id
+            )
+
+    async def usage_by_key(self, key_id: int) -> dict:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT count(*) AS total,
+                       count(*) FILTER (
+                           WHERE created_at > now() - interval '24 hours'
+                       ) AS last_24h,
+                       count(actual_label) AS labeled,
+                       count(*) FILTER (
+                           WHERE actual_label IS NOT NULL
+                             AND actual_label = output_json->>'label'
+                       ) AS correct,
+                       count(*) FILTER (WHERE cache_hit) AS cache_hits,
+                       COALESCE(avg(latency_ms), 0) AS avg_latency_ms
+                FROM predictions WHERE api_key_id = $1
+                """,
+                key_id,
+            )
+        labeled = int(row["labeled"])
+        return {
+            "total_predictions": int(row["total"]),
+            "predictions_24h": int(row["last_24h"]),
+            "labeled": labeled,
+            "correct": int(row["correct"]),
+            "accuracy": round(int(row["correct"]) / labeled, 4) if labeled else None,
+            "cache_hits": int(row["cache_hits"]),
+            "avg_latency_ms": round(float(row["avg_latency_ms"]), 3),
+        }
+
+    async def recent_by_key(self, key_id: int, limit: int = 20) -> list[dict]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT p.id, mv.version AS model_version, p.input_json, p.output_json,
+                       p.actual_label, p.latency_ms, p.cache_hit, p.created_at
+                FROM predictions p JOIN model_versions mv ON mv.id = p.model_version_id
+                WHERE p.api_key_id = $1
+                ORDER BY p.created_at DESC, p.id DESC LIMIT $2
+                """,
+                key_id,
+                limit,
+            )
+        return [
+            {
+                "id": r["id"],
+                "model_version": r["model_version"],
+                "input": _json_value(r["input_json"]),
+                "output": _json_value(r["output_json"]),
+                "actual_label": r["actual_label"],
+                "latency_ms": r["latency_ms"],
+                "cache_hit": r["cache_hit"],
+                "created_at": r["created_at"].isoformat(),
+            }
+            for r in rows
+        ]
+
+    async def hourly_by_key(self, key_id: int, hours: int = 24) -> list[dict]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT date_trunc('hour', created_at) AS hour, count(*) AS count
+                FROM predictions
+                WHERE api_key_id = $1
+                  AND created_at >= date_trunc('hour', now())
+                      - ($2::int - 1) * interval '1 hour'
+                GROUP BY 1 ORDER BY 1
+                """,
+                key_id,
+                hours,
+            )
+        return _hour_buckets(
+            [(r["hour"], int(r["count"])) for r in rows], hours
+        )
 
     async def ping(self) -> bool:
         try:

@@ -2,7 +2,7 @@
 
 > Automate ML model deployment with Docker, Kubernetes, CI/CD, and monitoring — a self-scaling MLOps platform.
 
-> **Status: implemented end-to-end** — FastAPI serving, versioned sklearn models with lineage and rollback, Redis cache, PostgreSQL logging + ground-truth feedback, live accuracy/drift monitoring with webhook alerts, API keys with quotas, canary releases with automatic rollback, gated retraining from labelled feedback, durable model artifacts in PostgreSQL, Prometheus/Grafana, an admin dashboard at `/admin`, Docker Compose stack, Helm chart, and GitHub Actions CI/CD.
+> **Status: implemented end-to-end** — FastAPI serving, versioned sklearn models with lineage and rollback, Redis cache, PostgreSQL logging + ground-truth feedback, live accuracy/drift monitoring with webhook alerts, API keys with quotas, canary releases with automatic rollback, gated retraining from labelled feedback, durable model artifacts in PostgreSQL, Prometheus/Grafana, an admin dashboard at `/admin`, a key-scoped developer dashboard at `/dev`, Docker Compose stack, Helm chart, and GitHub Actions CI/CD.
 >
 > The served model forecasts next-interval CPU load (`low`/`medium`/`high`) from recent CPU and memory utilization, trained on a real production data-center trace (CC-BY 4.0, see [`data/README.md`](data/README.md)). Run `python model/train.py --dataset data/datacenter_workload_300s.csv && pytest -q` to verify locally; `docker compose up` for the full stack.
 
@@ -204,6 +204,11 @@ The CI `deploy` job is opt-in: set the `ENABLE_K8S_DEPLOY` repository variable t
 | `POST` | `/models/activate` | Switch active model version |
 | `GET` | `/metrics` | Prometheus metrics |
 | `GET` | `/admin` | Admin dashboard UI (manage & monitor everything) |
+| `GET` | `/dev` | Developer dashboard UI (one key: usage, quota, predictions, quality) |
+| `GET` | `/dev/api/me` | Key identity, quota used this minute, own prediction totals |
+| `GET` | `/dev/api/predictions` | Predictions made with the caller's key only |
+| `GET` | `/dev/api/usage` | Hourly request counts for the caller's key |
+| `GET` | `/dev/api/quality` | Live model quality/drift plus the caller's own accuracy |
 | `POST` | `/admin/api/login` | Exchange the admin key for an HttpOnly session cookie |
 | `POST` | `/admin/api/logout` | Clear the admin session |
 | `GET` | `/admin/api/session` | Report whether the caller is authenticated |
@@ -222,7 +227,9 @@ The CI `deploy` job is opt-in: set the `ENABLE_K8S_DEPLOY` repository variable t
 | `POST` | `/admin/api/keys` | Create a key; the raw value is shown once |
 | `DELETE` | `/admin/api/keys/{id}` | Revoke a key |
 
-The admin UI (`/admin`) shows system status cards, live activity charts, model quality/lineage, retraining, canary controls, artifact backup, log cleanup, API-key management, model activation/rollback, cache flush, and recent predictions + metrics. When `ACTIVATE_API_KEY` is set, admin data and mutating endpoints accept either the `X-API-Key` header or an HttpOnly session cookie from `/admin/api/login`; the dashboard signs in once instead of storing the key in the browser.
+The admin UI (`/admin`) shows system status cards, live activity charts, model quality/lineage, retraining, canary controls, artifact backup, log cleanup, API-key management, model activation/rollback, cache flush, and recent predictions + metrics.
+
+The developer UI (`/dev`) is scoped to a single tenant key: the key holder signs in with `nbl_…` (kept in `sessionStorage` for the tab) and sees their minute quota with consumption, total/24h predictions, cache hits, average latency, their own accuracy from feedback, hourly usage, live model quality/drift, and only their own recent predictions. Dashboard reads do not consume inference quota, and an admin key is rejected so the two views stay separate. When `ACTIVATE_API_KEY` is set, admin data and mutating endpoints accept either the `X-API-Key` header or an HttpOnly session cookie from `/admin/api/login`; the dashboard signs in once instead of storing the key in the browser.
 
 ### Access control and model quality
 

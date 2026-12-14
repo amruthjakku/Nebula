@@ -111,7 +111,23 @@ class ApiKeyCreated(ApiKeyInfo):
 
 
 class AdminLogin(BaseModel):
+    username: str | None = Field(default=None, max_length=64)
     password: str = Field(..., min_length=1)
+
+
+class UserRegister(BaseModel):
+    username: str = Field(..., min_length=3, max_length=64)
+    password: str = Field(..., min_length=6, max_length=128)
+
+
+class UserLogin(BaseModel):
+    username: str = Field(..., min_length=1, max_length=64)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class MintKeyRequest(BaseModel):
+    name: str | None = Field(default=None, max_length=80)
+    quota_per_minute: int | None = Field(default=None, ge=1, le=1000)
 
 
 class CanaryRequest(BaseModel):

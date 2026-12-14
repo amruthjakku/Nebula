@@ -59,10 +59,23 @@ async def login(
     response: Response,
     settings: Settings = Depends(app_settings),
 ) -> dict:
-    if not settings.activate_api_key:
+    if not settings.activate_api_key and not settings.admin_password:
         return {"authenticated": True, "detail": "no admin key configured"}
-    if not secrets.compare_digest(payload.password, settings.activate_api_key):
-        raise HTTPException(status_code=401, detail="Invalid admin password")
+    # Username/password: ADMIN_USERNAME + ADMIN_PASSWORD env vars. When
+    # ADMIN_PASSWORD is unset, the activate key itself is the password
+    # (username defaults to settings.admin_username).
+    accepted = False
+    if payload.username:
+        expected = settings.admin_password or settings.activate_api_key
+        accepted = payload.username == settings.admin_username and bool(expected) and (
+            secrets.compare_digest(payload.password, expected)
+        )
+    else:
+        accepted = bool(settings.activate_api_key) and secrets.compare_digest(
+            payload.password, settings.activate_api_key
+        )
+    if not accepted:
+        raise HTTPException(status_code=401, detail="Invalid admin credentials")
     ttl = settings.admin_session_ttl_seconds
     response.set_cookie(
         COOKIE_NAME,

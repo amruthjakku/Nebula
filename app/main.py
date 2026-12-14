@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 
 from app import __version__
 from app.api.admin import router as admin_router
+from app.api.dev import router as dev_router
 from app.api.predict import router as predict_router
 from app.core.config import Settings, get_settings
 from app.core.model_registry import ModelRegistry
@@ -135,6 +136,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.include_router(predict_router)
     app.include_router(admin_router)
+    app.include_router(dev_router)
 
     try:
         import asyncpg
@@ -154,6 +156,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/admin", include_in_schema=False)
     async def admin_ui() -> FileResponse:
         """Static admin dashboard (manage/monitor everything, no build step)."""
+        return FileResponse(Path(__file__).parent / "admin" / "index.html")
+
+    @app.get("/dev", include_in_schema=False)
+    async def developer_ui() -> FileResponse:
+        """Key-scoped developer dashboard: usage, quota, predictions, quality."""
+        return FileResponse(Path(__file__).parent / "dev" / "index.html")
+
+    @app.get("/dashboard", include_in_schema=False)
+    async def dashboard_alias() -> FileResponse:
+        """Convenience alias; the admin UI remains the root page."""
         return FileResponse(Path(__file__).parent / "admin" / "index.html")
 
     @app.get("/", include_in_schema=False)

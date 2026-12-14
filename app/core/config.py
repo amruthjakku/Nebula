@@ -65,6 +65,24 @@ class Settings(BaseSettings):
     # Admin dashboard session lifetime (seconds).
     admin_session_ttl_seconds: int = 43200
 
+    # Simple username/password accounts. The admin account comes from env
+    # (legacy fallback: ADMIN_PASSWORD unset -> the activate key is the
+    # password, username defaults to "admin"). Developer accounts live in the
+    # `users` table and can self-register + mint low-quota API keys from /dev.
+    admin_username: str = "admin"
+    admin_password: str = ""
+    auth_secret: str = ""  # HMAC secret for account tokens; falls back to activate_api_key
+    auth_token_ttl_seconds: int = 86400
+    selfserve_enabled: bool = True
+    selfserve_quota_per_minute: int = 60
+    selfserve_daily_cap_per_ip: int = 5  # minted keys per IP per day
+    selfserve_daily_cap_per_user: int = 10  # minted keys per account/key per day
+    register_daily_cap_per_ip: int = 20
+
+    @property
+    def signing_secret(self) -> str:
+        return self.auth_secret or self.activate_api_key
+
 
 @lru_cache
 def get_settings() -> Settings:

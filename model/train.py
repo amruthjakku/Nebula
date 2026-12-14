@@ -153,7 +153,7 @@ def _fit(X: np.ndarray, y: np.ndarray, params: dict) -> tuple[RandomForestClassi
 
 def _min_class(y: np.ndarray) -> int:
     _, counts = np.unique(y, return_counts=True)
-    return int(counts.min()) if len(counts) else 0
+    return int(np.min(counts)) if len(counts) else 0
 
 
 def save_version(

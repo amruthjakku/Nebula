@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nebula Developer</title>
+<style>
+  :root { --bg:#0f172a; --panel:#1e293b; --line:#334155; --text:#e2e8f0; --muted:#94a3b8;
+          --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --blue:#38bdf8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, Segoe UI, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between;
+           padding:14px 20px; background:var(--panel); border-bottom:1px solid var(--line); }
+  h1 { font-size:20px; margin:0; } h1 span { color:var(--blue); }
+  .sub { color:var(--muted); font-size:12px; }
+  main { padding:20px; display:grid; gap:16px; max-width:1180px; margin:0 auto; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(168px,1fr)); gap:12px; }
+  .card, .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .card .k { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
+  .card .v { font-size:24px; font-weight:700; margin-top:4px; }
+  .card .v.small { font-size:17px; }
+  .panel h2 { margin:0 0 10px; font-size:15px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; }
+  button { background:#2563eb; color:#fff; border:0; border-radius:6px; padding:7px 13px; cursor:pointer; font-size:13px; }
+  button:hover { background:#1d4ed8; } button.secondary { background:#334155; }
+  button.secondary:hover { background:#475569; }
+  input { background:#0f172a; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px 10px; }
+  .badge { padding:2px 8px; border-radius:999px; font-size:11px; background:#334155; }
+  .badge.on { background:#14532d; color:#86efac; } .badge.warn { background:#451a03; color:#fcd34d; }
+  #err { color:#fca5a5; font-size:13px; min-height:18px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  a.nav { color:var(--blue); font-size:13px; text-decoration:none; }
+  a.nav:hover { text-decoration:underline; }
+  pre { font-size:12px; color:var(--muted); background:#0f172a; border:1px solid var(--line);
+        border-radius:8px; padding:10px; overflow:auto; margin:0; }
+  code { background:#0f172a; border:1px solid var(--line); border-radius:4px; padding:1px 5px; font-size:12px; }
+  .quota { height:10px; background:#0f172a; border:1px solid var(--line); border-radius:999px; overflow:hidden; }
+  .quota > div { height:100%; background:var(--green); width:0; transition:width .3s; }
+  .quota > div.hot { background:var(--amber); } .quota > div.max { background:var(--red); }
+  .chart { display:flex; align-items:flex-end; gap:2px; height:96px; padding-top:6px; }
+  .chart .bar { flex:1; min-width:3px; background:var(--blue); opacity:.8; border-radius:2px 2px 0 0; height:2px; }
+  .chart .bar:hover { opacity:1; }
+  .axis { display:flex; justify-content:space-between; color:var(--muted); font-size:11px; margin-top:4px; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; }
+  .muted { color:var(--muted); }
+  #login { max-width:560px; margin:8vh auto 0; }
+  #login p { line-height:1.5; }
+  #dash { display:none; }
+  .hidden { display:none !important; }
+  .divider { border:0; border-top:1px solid var(--line); margin:16px 0; }
+  #mintedkey { word-break:break-all; padding:8px 10px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Nebula <span>Developer</span></h1>
+    <div class="sub" id="keyline">your usage, quota, predictions, and model quality</div>
+  </div>
+  <div class="row">
+    <a class="nav" href="/docs" target="_blank" rel="noreferrer">API docs</a>
+    <a class="nav" href="/admin">Admin</a>
+    <a class="nav" href="/health" target="_blank" rel="noreferrer">Health</a>
+    <button id="signout" class="secondary hidden">Logout</button>
+  </div>
+</header>
+
+<main>
+  <div id="err"></div>
+
+  <section class="panel" id="login">
+    <h2>Log in</h2>
+    <form id="userloginform" class="row">
+      <input id="username" type="text" placeholder="Username" size="20" autocomplete="username">
+      <input id="password" type="password" placeholder="Password" size="20" autocomplete="current-password">
+      <button type="submit">Login</button>
+    </form>
+
+    <hr class="divider">
+
+    <h2>Sign in with your API key</h2>
+    <p class="muted">
+      Use the <code>nbl_…</code> key your Nebula admin issued. The key stays in this browser tab
+      (<code>sessionStorage</code>) and is only sent to this API as <code>X-API-Key</code>.
+    </p>
+    <form id="loginform" class="row">
+      <input id="apikey" type="password" placeholder="nbl_..." size="36" autocomplete="off">
+      <button type="submit">Open dashboard</button>
+    </form>
+    <p class="sub">No key yet? Log in above and mint one below, or ask your admin to create one under <a class="nav" href="/admin">/admin → API keys</a>.</p>
+  </section>
+
+  <section class="panel" id="mint-panel">
+    <h2>Mint API key</h2>
+    <p class="muted">
+      Log in with a username and password, or paste an <code>nbl_…</code> key above, then mint a new API key.
+      The plaintext key is shown only once.
+    </p>
+    <button id="mint" type="button">Mint API key</button>
+    <div id="mint-result" class="hidden" style="margin-top:12px">
+      <p class="sub" style="margin-top:0">store it now, it won't be shown again</p>
+      <div class="row">
+        <code id="mintedkey"></code>
+        <button id="copymint" class="secondary" type="button">Copy key</button>
+      </div>
+      <p class="sub" id="mint-meta"></p>
+    </div>
+  </section>
+
+  <div id="dash">
+    <section class="cards" id="cards"></section>
+
+    <div class="grid2">
+      <section class="panel">
+        <h2>Quota this minute</h2>
+        <div class="row" style="justify-content:space-between;margin-bottom:8px">
+          <span id="quotatext" class="sub">—</span>
+          <span id="quotanote" class="sub"></span>
+        </div>
+        <div class="quota"><div id="quotabar"></div></div>
+        <div class="sub" id="quotafoot" style="margin-top:8px"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Model quality <span class="sub" id="quality-version"></span></h2>
+        <div class="row" id="quality" style="gap:12px"></div>
+        <div class="sub" id="quality-yours" style="margin-top:8px"></div>
+      </section>
+    </div>
+
+    <section class="panel">
+      <h2>Your requests <span class="sub" id="usage-range">last 24 hours</span></h2>
+      <div class="chart" id="chart"></div>
+      <div class="axis"><span id="axis-start">—</span><span id="axis-mid">—</span><span id="axis-end">now</span></div>
+    </section>
+
+    <section class="panel">
+      <h2>Recent predictions</h2>
+      <table>
+        <thead><tr><th>ID</th><th>When</th><th>Model</th><th>Input</th><th>Prediction</th><th>Latency</th><th>Cache</th><th>Actual</th></tr></thead>
+        <tbody id="preds"></tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <h2>Quick start</h2>
+      <p class="sub" style="margin-top:0">Identical inputs are cached per model version. Pass <code>current_replicas</code> to get a replica recommendation.</p>
+      <pre id="curl">—</pre>
+      <div class="row" style="margin-top:10px">
+        <button id="copy" class="secondary">Copy curl</button>
+        <a class="nav" href="/docs" target="_blank" rel="noreferrer">Open Swagger UI →</a>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const STORE = 'nebula_dev_key';
+const TOKEN_STORE = 'nebula_dev_token';
+const USER_STORE = 'nebula_dev_username';
+let key = sessionStorage.getItem(STORE) || '';
+let token = localStorage.getItem(TOKEN_STORE) || '';
+let loggedInUser = localStorage.getItem(USER_STORE) || '';
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct = v => (v == null ? '—' : (v * 100).toFixed(1) + '%');
+const when = iso => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return esc(iso);
+  return d.toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit' });
+};
+const hourLabel = iso => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
+};
+
+// Bearer token (username/password login) takes precedence; otherwise fall back
+// to a manually pasted nbl_ API key sent as X-API-Key (existing behaviour).
+function authHeaders() {
+  if (token) return { 'Authorization': `Bearer ${token}` };
+  if (key) return { 'X-API-Key': key };
+  return {};
+}
+
+// Friendly error text from the API: prefer the JSON `detail` field when present.
+async function errorMessage(res) {
+  const text = await res.text().catch(() => '');
+  if (text) {
+    try {
+      const data = JSON.parse(text);
+      const detail = data.detail ?? data.message ?? data.error;
+      if (typeof detail === 'string' && detail.trim()) return detail;
+      if (detail != null) return JSON.stringify(detail);
+    } catch { /* not JSON — fall through to raw text */ }
+    return text;
+  }
+  return '';
+}
+
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    ...options,
+    headers: { ...(options.headers || {}), ...authHeaders() },
+  });
+  if (res.status === 401) {
+    const msg = await errorMessage(res);
+    signOut(false);
+    throw new Error(msg || 'API key missing, invalid, or revoked');
+  }
+  if (res.status === 403) {
+    const msg = await errorMessage(res);
+    throw new Error(msg || 'This is a tenant view — use /admin with the admin key');
+  }
+  if (!res.ok) {
+    const msg = await errorMessage(res);
+    throw new Error(msg || `${path} → ${res.status}`);
+  }
+  return res.json();
+}
+
+function card(k, v, small) {
+  return `<div class="card"><div class="k">${k}</div><div class="v ${small ? 'small' : ''}">${esc(v)}</div></div>`;
+}
+
+function signOut(reload = true) {
+  sessionStorage.removeItem(STORE);
+  localStorage.removeItem(TOKEN_STORE);
+  localStorage.removeItem(USER_STORE);
+  // Also clear any legacy token/key entries in localStorage.
+  localStorage.removeItem(STORE);
+  key = '';
+  token = '';
+  loggedInUser = '';
+  $('#apikey').value = '';
+  $('#password').value = '';
+  $('#mintedkey').textContent = '';
+  $('#mint-meta').textContent = '';
+  $('#mint-result').classList.add('hidden');
+  $('#dash').style.display = 'none';
+  $('#login').classList.remove('hidden');
+  $('#signout').classList.add('hidden');
+  $('#keyline').textContent = 'your usage, quota, predictions, and model quality';
+  if (reload) $('#err').textContent = '';
+}
+
+function showDash() {
+  $('#login').classList.add('hidden');
+  $('#dash').style.display = 'grid';
+  $('#signout').classList.remove('hidden');
+}
+
+function renderChart(buckets, hours) {
+  const max = Math.max(1, ...buckets.map(b => b.count));
+  $('#chart').innerHTML = buckets.map(b => {
+    const h = b.count ? Math.max(4, Math.round(b.count / max * 96)) : 2;
+    return `<div class="bar" style="height:${h}px" title="${esc(hourLabel(b.hour))} — ${b.count} request(s)"></div>`;
+  }).join('');
+  if (buckets.length) {
+    $('#axis-start').textContent = hourLabel(buckets[0].hour);
+    $('#axis-mid').textContent = hourLabel(buckets[Math.floor(buckets.length / 2)].hour);
+    $('#axis-end').textContent = 'now';
+  }
+  $('#usage-range').textContent = `last ${hours} hour${hours === 1 ? '' : 's'}`;
+}
+
+async function refresh() {
+  if (!key && !token) return;
+  try {
+    $('#err').textContent = '';
+    const [me, quality, usage, preds] = await Promise.all([
+      api('/dev/api/me'),
+      api('/dev/api/quality'),
+      api('/dev/api/usage?hours=24'),
+      api('/dev/api/predictions?limit=25'),
+    ]);
+    showDash();
+
+    const u = me.usage || {};
+    const q = quality || {};
+    const keyInfo = me.key || {};
+    const quota = keyInfo.quota_per_minute || 0;
+    const used = u.used_this_minute || 0;
+    const remaining = u.remaining_this_minute;
+
+    $('#keyline').textContent = keyInfo.name
+      ? `${keyInfo.name} · key #${keyInfo.id} · serving ${me.active_version || '—'}`
+      : `${me.username || loggedInUser || '—'}${me.role ? ` · ${me.role}` : ''} · serving ${me.active_version || '—'}`;
+
+    $('#cards').innerHTML =
+      card('Key', keyInfo.name || me.username || loggedInUser || '—', true) +
+      card('Quota / min', quota ? quota : 'unlimited') +
+      card('Used this minute', quota ? `${used} / ${quota}` : used) +
+      card('Remaining', quota ? remaining : '∞') +
+      card('Predictions (total)', u.total_predictions ?? 0) +
+      card('Predictions (24h)', u.predictions_24h ?? 0) +
+      card('Your accuracy', pct(u.accuracy)) +
+      card('Cache hits', u.cache_hits ?? 0) +
+      card('Avg latency', u.avg_latency_ms != null ? Math.round(u.avg_latency_ms) + ' ms' : '—');
+
+    const ratio = quota ? Math.min(1, used / quota) : 0;
+    const bar = $('#quotabar');
+    bar.style.width = `${Math.round(ratio * 100)}%`;
+    bar.className = ratio >= 1 ? 'max' : ratio >= 0.8 ? 'hot' : '';
+    $('#quotatext').textContent = quota ? `${used} of ${quota} requests used this minute` : `${used} requests this minute · no quota`;
+    $('#quotanote').textContent = quota ? (remaining ? `${remaining} left` : 'resets at the next minute') : '';
+    $('#quotafoot').textContent = quota
+      ? '429 responses include Retry-After: 60. Dashboard reads do not consume quota.'
+      : 'This key has no per-minute limit.';
+
+    $('#quality-version').textContent = q.active_version ? `· serving ${q.active_version}` : '';
+    const alert = q.alerts?.any;
+    $('#quality').innerHTML =
+      `<span class="badge ${alert ? 'warn' : 'on'}">${alert ? 'alert' : 'healthy'}</span>` +
+      `<span class="sub">accuracy ${pct(q.accuracy)} over ${q.labeled ?? 0} label(s)</span>` +
+      `<span class="sub">drift ${q.drift_score == null ? '—' : q.drift_score.toFixed(2)}</span>` +
+      `<span class="sub">avg confidence ${pct(q.avg_confidence)}</span>`;
+    $('#quality-yours').textContent = q.yours?.labeled
+      ? `Your feedback: ${q.yours.correct}/${q.yours.labeled} correct (${pct(q.yours.accuracy)}). Label predictions via POST /feedback to improve the next retrain.`
+      : 'You have not labelled any predictions yet. POST /feedback with a prediction_id to contribute ground truth.';
+
+    renderChart(usage.buckets || [], usage.hours || 24);
+
+    $('#preds').innerHTML = (preds.predictions || []).map(p => {
+      const input = p.input?.features ?? p.input;
+      const label = p.output?.label ?? p.output;
+      const conf = p.output?.confidence;
+      return `<tr>
+        <td>${p.id}</td>
+        <td class="muted">${when(p.created_at)}</td>
+        <td>${esc(p.model_version)}</td>
+        <td class="muted">${esc(JSON.stringify(input))}</td>
+        <td><strong>${esc(label)}</strong> <span class="sub">${conf != null ? (conf * 100).toFixed(1) + '%' : ''}</span></td>
+        <td>${Math.round(p.latency_ms)} ms</td>
+        <td>${p.cache_hit ? '<span class="badge warn">hit</span>' : 'miss'}</td>
+        <td>${p.actual_label ? esc(p.actual_label) : '<span class="muted">unlabelled</span>'}</td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="8" class="muted">No predictions yet — try the curl example below.</td></tr>';
+
+    $('#curl').textContent =
+`curl -s ${location.origin}/predict \\
+  -H "X-API-Key: $NEBULA_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"features":[0.42,0.55,0.61,0.48],"current_replicas":2}'`;
+  } catch (e) {
+    $('#err').textContent = e.message;
+  }
+}
+
+$('#userloginform').addEventListener('submit', async e => {
+  e.preventDefault();
+  const username = $('#username').value.trim();
+  const password = $('#password').value;
+  if (!username || !password) { $('#err').textContent = 'Enter a username and password'; return; }
+  try {
+    $('#err').textContent = '';
+    const res = await fetch('/dev/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    if (!res.ok) throw new Error((await errorMessage(res)) || `Login failed (${res.status})`);
+    const data = await res.json();
+    if (!data.token) throw new Error('Login response did not include a token');
+    token = data.token;
+    loggedInUser = data.username || username;
+    localStorage.setItem(TOKEN_STORE, token);
+    localStorage.setItem(USER_STORE, loggedInUser);
+    // Bearer auth replaces any manually pasted key.
+    key = '';
+    sessionStorage.removeItem(STORE);
+    $('#password').value = '';
+    $('#keyline').textContent = `${loggedInUser}${data.role ? ` · ${data.role}` : ''}`;
+    await refresh();
+  } catch (err) {
+    $('#err').textContent = err.message;
+  }
+});
+
+$('#loginform').addEventListener('submit', async e => {
+  e.preventDefault();
+  key = $('#apikey').value.trim();
+  if (!key) return;
+  // A manually pasted nbl_ key uses X-API-Key, so drop any bearer token.
+  token = '';
+  loggedInUser = '';
+  localStorage.removeItem(TOKEN_STORE);
+  localStorage.removeItem(USER_STORE);
+  sessionStorage.setItem(STORE, key);
+  $('#apikey').value = '';
+  try { await refresh(); }
+  catch (err) { signOut(false); $('#err').textContent = err.message; }
+});
+
+$('#mint').addEventListener('click', async () => {
+  try {
+    $('#err').textContent = '';
+    const res = await fetch('/dev/api/mint-key', {
+      method: 'POST',
+      headers: authHeaders(),
+    });
+    if (!res.ok) throw new Error((await errorMessage(res)) || `Mint failed (${res.status})`);
+    const data = await res.json();
+    if (!data.api_key) throw new Error('Mint response did not include an api_key');
+    $('#mintedkey').textContent = data.api_key;
+    $('#mint-meta').textContent = [
+      data.key_id != null ? `key #${data.key_id}` : '',
+      data.quota_per_minute != null ? `quota ${data.quota_per_minute}/min` : '',
+      data.daily_cap != null ? `daily cap ${data.daily_cap}` : '',
+    ].filter(Boolean).join(' · ');
+    $('#mint-result').classList.remove('hidden');
+  } catch (err) {
+    $('#err').textContent = err.message;
+  }
+});
+
+$('#copymint').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('#mintedkey').textContent);
+    $('#copymint').textContent = 'Copied';
+    setTimeout(() => { $('#copymint').textContent = 'Copy key'; }, 1500);
+  } catch (e) { $('#err').textContent = 'Clipboard unavailable — select the key manually.'; }
+});
+
+$('#signout').addEventListener('click', () => signOut());
+
+$('#copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('#curl').textContent);
+    $('#copy').textContent = 'Copied';
+    setTimeout(() => { $('#copy').textContent = 'Copy curl'; }, 1500);
+  } catch (e) { $('#err').textContent = 'Clipboard unavailable — select the block manually.'; }
+});
+
+if (key || token) refresh();
+setInterval(() => { if ((key || token) && !document.hidden) refresh(); }, 15000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (key || token)) refresh(); });
+</script>
+</body>
+</html>

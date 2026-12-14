@@ -23,6 +23,7 @@ class CacheClient(Protocol):
     async def get(self, key: str) -> dict | None: ...
     async def set(self, key: str, value: dict, ttl_seconds: int) -> None: ...
     async def incr(self, key: str, ttl_seconds: int) -> int: ...
+    async def get_counter(self, key: str) -> int: ...
     async def clear(self) -> int: ...
     async def ping(self) -> bool: ...
 
@@ -50,6 +51,12 @@ class InMemoryCache:
         count += 1
         self._counters[key] = (count, expires_at)
         return count
+
+    async def get_counter(self, key: str) -> int:
+        count, expires_at = self._counters.get(key, (0, 0.0))
+        if time.monotonic() >= expires_at:
+            return 0
+        return int(count)
 
     async def get(self, key: str) -> dict | None:
         item = self._store.get(key)
@@ -102,6 +109,14 @@ class RedisCache:
             return int(count)
         except Exception:
             logger.warning("Redis INCR failed; rate limiting degraded", exc_info=True)
+            return 0
+
+    async def get_counter(self, key: str) -> int:
+        try:
+            raw = await self._client.get(key)
+            return int(raw or 0)
+        except Exception:
+            logger.warning("Redis counter GET failed; reporting 0", exc_info=True)
             return 0
 
     async def clear(self) -> int:
