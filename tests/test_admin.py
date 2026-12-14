@@ -10,6 +10,7 @@ async def test_admin_page_served(client):
     resp = await client.get("/admin")
     assert resp.status_code == 200
     assert "Nebula" in resp.text and "admin/api/overview" in resp.text
+    assert 'placeholder="Admin password"' in resp.text  # clear sign-in affordance
 
 
 async def test_admin_overview_and_predictions(client):

@@ -52,7 +52,8 @@
     <a class="nav" href="/dev">Developer view</a>
     <a class="nav" href="/docs" target="_blank" rel="noreferrer">API docs</a>
     <a class="nav" href="/health" target="_blank" rel="noreferrer">Health</a>
-    <input id="apikey" type="password" placeholder="Admin key (optional)" size="20">
+    <span class="sub" title="Username is admin. Password is the server ACTIVATE_API_KEY unless ADMIN_PASSWORD is set on the server.">username: <b>admin</b></span>
+    <input id="apikey" type="password" placeholder="Admin password" size="20" title="Admin password (the server ACTIVATE_API_KEY by default)">
     <button id="signin" class="secondary">Sign in</button>
     <span class="sub" id="authstate"></span>
     <button id="refresh">Refresh</button>
@@ -143,6 +144,7 @@ async function api(path, opts = {}) {
   const headers = { ...(opts.headers || {}) };
   if (key()) headers['X-API-Key'] = key();
   const res = await fetch(path, { ...opts, headers });
+  if (res.status === 401) throw new Error('Sign-in required — enter the admin password (username: admin) above and click Sign in. The password is the server ACTIVATE_API_KEY (see your local context.md credentials).');
   if (!res.ok) throw new Error(`${path} → ${res.status} ${await res.text()}`);
   return res.json();
 }
@@ -298,8 +300,8 @@ $('#signin').addEventListener('click', async () => {
   try {
     const res = await fetch('/admin/api/login', { method: 'POST',
       headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ password: $('#apikey').value }) });
-    if (!res.ok) throw new Error('Sign-in failed');
+      body: JSON.stringify({ username: 'admin', password: $('#apikey').value }) });
+    if (!res.ok) throw new Error('Invalid admin password — use the server ACTIVATE_API_KEY (username: admin)');
     $('#apikey').value = '';
     $('#authstate').textContent = 'signed in';
     refresh(); loadKeys();
