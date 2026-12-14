@@ -13,6 +13,10 @@ async def test_dev_page_served(client):
     assert resp.status_code == 200
     assert "Nebula Developer" in resp.text
     assert "/dev/api/me" in resp.text
+    # Dashboard sign-in is username/password only — no pasted API key friction.
+    assert "Sign in with your API key" not in resp.text
+    assert "Create account" in resp.text
+    assert "/dev/api/register" in resp.text
 
 
 async def test_dev_requires_key(client):

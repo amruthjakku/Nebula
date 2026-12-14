@@ -71,31 +71,24 @@
   <div id="err"></div>
 
   <section class="panel" id="login">
-    <h2>Log in</h2>
+    <h2>Log in or create account</h2>
+    <p class="muted">
+      Use your username and password — no admin-issued key needed for this dashboard.
+      New here? Pick a username and password, create your account, then mint your API key below.
+      You only need that key when calling the API itself (e.g. <code>POST /predict</code>).
+    </p>
     <form id="userloginform" class="row">
       <input id="username" type="text" placeholder="Username" size="20" autocomplete="username">
       <input id="password" type="password" placeholder="Password" size="20" autocomplete="current-password">
       <button type="submit">Login</button>
+      <button id="register" type="button" class="secondary">Create account</button>
     </form>
-
-    <hr class="divider">
-
-    <h2>Sign in with your API key</h2>
-    <p class="muted">
-      Use the <code>nbl_…</code> key your Nebula admin issued. The key stays in this browser tab
-      (<code>sessionStorage</code>) and is only sent to this API as <code>X-API-Key</code>.
-    </p>
-    <form id="loginform" class="row">
-      <input id="apikey" type="password" placeholder="nbl_..." size="36" autocomplete="off">
-      <button type="submit">Open dashboard</button>
-    </form>
-    <p class="sub">No key yet? Log in above and mint one below, or ask your admin to create one under <a class="nav" href="/admin">/admin → API keys</a>.</p>
   </section>
 
   <section class="panel" id="mint-panel">
     <h2>Mint API key</h2>
     <p class="muted">
-      Log in with a username and password, or paste an <code>nbl_…</code> key above, then mint a new API key.
+      Log in (or create an account) above, then mint a new API key for calling the API.
       The plaintext key is shown only once.
     </p>
     <button id="mint" type="button">Mint API key</button>
@@ -158,10 +151,8 @@
 
 <script>
 const $ = s => document.querySelector(s);
-const STORE = 'nebula_dev_key';
 const TOKEN_STORE = 'nebula_dev_token';
 const USER_STORE = 'nebula_dev_username';
-let key = sessionStorage.getItem(STORE) || '';
 let token = localStorage.getItem(TOKEN_STORE) || '';
 let loggedInUser = localStorage.getItem(USER_STORE) || '';
 
@@ -178,11 +169,10 @@ const hourLabel = iso => {
   return Number.isNaN(d.getTime()) ? '—' : d.toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
 };
 
-// Bearer token (username/password login) takes precedence; otherwise fall back
-// to a manually pasted nbl_ API key sent as X-API-Key (existing behaviour).
+// Username/password session token only — developers never paste an API key
+// into this dashboard. (The /dev API still accepts X-API-Key for API clients.)
 function authHeaders() {
   if (token) return { 'Authorization': `Bearer ${token}` };
-  if (key) return { 'X-API-Key': key };
   return {};
 }
 
@@ -209,7 +199,7 @@ async function api(path, options = {}) {
   if (res.status === 401) {
     const msg = await errorMessage(res);
     signOut(false);
-    throw new Error(msg || 'API key missing, invalid, or revoked');
+    throw new Error(msg || 'Session expired — please log in again');
   }
   if (res.status === 403) {
     const msg = await errorMessage(res);
@@ -227,15 +217,10 @@ function card(k, v, small) {
 }
 
 function signOut(reload = true) {
-  sessionStorage.removeItem(STORE);
   localStorage.removeItem(TOKEN_STORE);
   localStorage.removeItem(USER_STORE);
-  // Also clear any legacy token/key entries in localStorage.
-  localStorage.removeItem(STORE);
-  key = '';
   token = '';
   loggedInUser = '';
-  $('#apikey').value = '';
   $('#password').value = '';
   $('#mintedkey').textContent = '';
   $('#mint-meta').textContent = '';
@@ -268,7 +253,7 @@ function renderChart(buckets, hours) {
 }
 
 async function refresh() {
-  if (!key && !token) return;
+  if (!token) return;
   try {
     $('#err').textContent = '';
     const [me, quality, usage, preds] = await Promise.all([
@@ -350,49 +335,42 @@ async function refresh() {
   }
 }
 
-$('#userloginform').addEventListener('submit', async e => {
-  e.preventDefault();
+function acceptSession(data, username) {
+  if (!data.token) throw new Error('Server response did not include a token');
+  token = data.token;
+  loggedInUser = data.username || username;
+  localStorage.setItem(TOKEN_STORE, token);
+  localStorage.setItem(USER_STORE, loggedInUser);
+  $('#password').value = '';
+  $('#keyline').textContent = `${loggedInUser}${data.role ? ` · ${data.role}` : ''}`;
+}
+
+async function accountCall(path, verb) {
   const username = $('#username').value.trim();
   const password = $('#password').value;
-  if (!username || !password) { $('#err').textContent = 'Enter a username and password'; return; }
-  try {
-    $('#err').textContent = '';
-    const res = await fetch('/dev/api/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
-    });
-    if (!res.ok) throw new Error((await errorMessage(res)) || `Login failed (${res.status})`);
-    const data = await res.json();
-    if (!data.token) throw new Error('Login response did not include a token');
-    token = data.token;
-    loggedInUser = data.username || username;
-    localStorage.setItem(TOKEN_STORE, token);
-    localStorage.setItem(USER_STORE, loggedInUser);
-    // Bearer auth replaces any manually pasted key.
-    key = '';
-    sessionStorage.removeItem(STORE);
-    $('#password').value = '';
-    $('#keyline').textContent = `${loggedInUser}${data.role ? ` · ${data.role}` : ''}`;
-    await refresh();
-  } catch (err) {
-    $('#err').textContent = err.message;
-  }
+  if (!username || !password) { $('#err').textContent = 'Enter a username and password'; return null; }
+  $('#err').textContent = '';
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  if (!res.ok) throw new Error((await errorMessage(res)) || `${verb} failed (${res.status})`);
+  const data = await res.json();
+  acceptSession(data, username);
+  await refresh();
+  return data;
+}
+
+$('#userloginform').addEventListener('submit', async e => {
+  e.preventDefault();
+  try { await accountCall('/dev/api/login', 'Login'); }
+  catch (err) { $('#err').textContent = err.message; }
 });
 
-$('#loginform').addEventListener('submit', async e => {
-  e.preventDefault();
-  key = $('#apikey').value.trim();
-  if (!key) return;
-  // A manually pasted nbl_ key uses X-API-Key, so drop any bearer token.
-  token = '';
-  loggedInUser = '';
-  localStorage.removeItem(TOKEN_STORE);
-  localStorage.removeItem(USER_STORE);
-  sessionStorage.setItem(STORE, key);
-  $('#apikey').value = '';
-  try { await refresh(); }
-  catch (err) { signOut(false); $('#err').textContent = err.message; }
+$('#register').addEventListener('click', async () => {
+  try { await accountCall('/dev/api/register', 'Create account'); }
+  catch (err) { $('#err').textContent = err.message; }
 });
 
 $('#mint').addEventListener('click', async () => {
@@ -435,8 +413,13 @@ $('#copy').addEventListener('click', async () => {
   } catch (e) { $('#err').textContent = 'Clipboard unavailable — select the block manually.'; }
 });
 
-if (key || token) refresh();
-setInterval(() => { if ((key || token) && !document.hidden) refresh(); }, 15000);
+if (token) refresh();
+setInterval(() => { if (token && !document.hidden) refresh(); }, 15000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && token) refresh(); });
+</script>
+</body>
+</html>
+ument.hidden) refresh(); }, 15000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (key || token)) refresh(); });
 </script>
 </body>
