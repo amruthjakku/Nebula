@@ -2,7 +2,7 @@
   "uid": "nebula",
   "title": "Nebula \u2014 MLOps Platform",
   "schemaVersion": 39,
-  "version": 5,
+  "version": 6,
   "refresh": "10s",
   "time": {
     "from": "now-1h",
@@ -80,7 +80,7 @@
       "description": "30-second guided demo: portal upload \u2192 simulated traffic \u2192 this dashboard.",
       "options": {
         "mode": "markdown",
-        "content": "## How to demo (30 seconds)\n\n1. **Upload a model in the portal** \u2014 open `/dev`, sign in (or self-register), mint an API key, then upload a model file or click *Use sample model* (`tiny-cpu-demo`).\n2. **Predict once** with the portal's Predict button (features `0.42, 0.55, 0.61, 0.48`) so the model appears under the filters above.\n3. **Simulate traffic** \u2014 click *Simulate traffic* on that model (or `POST /dev/api/models/{id}/traffic`).\n4. **Watch the burst:** *Request rate* and *Uploaded-model request rate* spike, *Latency p50/p95/p99* should stay flat, cache hits climb on repeated inputs, and *Predicted CPU / Scaling recommendations* react.\n\n**Scaling note:** on **Render**, `forecast.recommended_replicas` / `scale_up|hold|scale_down` is *advisory only* (one instance, no autoscaler). On **kind/Kubernetes**, the Helm HPA is the *real* autoscaler and actually adds pods under the same load.\n\nFilter everything below with **Tenant / Model** above, or use the *View in Grafana* link on a model row in `/dev`."
+        "content": "**How to demo (30 seconds)**\n\n1. Open the portal at `/` (your app root), sign in or self-register, and mint an API key.\n2. Click **Deploy demo model** on the template card \u2014 this deploys tiny-cpu-demo natively on the server.\n3. Predict once with the portal's Predict button (features `0.42, 0.55, 0.61, 0.48`) so the model appears under the filters above.\n4. Click **Simulate traffic** (or POST `/dev/api/models/{id}/traffic`).\n5. Wait ~15-30 s for Prometheus to scrape, then watch: Request rate and Uploaded-model request rate spike; latency stays flat; cache hits climb; Predicted CPU / Scaling recommendations react.\n\n**Scaling note:** on Render, `forecast.recommended_replicas` / `scale_up|hold|scale_down` is advisory (one instance, no autoscaler). On kind/Kubernetes the Helm HPA really adds pods under load.\n\nFilter everything below with Tenant / Model above, or use **View in Grafana** on a model row in the portal."
       }
     },
     {
