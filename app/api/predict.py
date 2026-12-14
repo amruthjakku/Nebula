@@ -24,6 +24,7 @@ from app.monitoring.metrics import (
     observe_canary,
     observe_confidence,
     observe_feedback,
+    observe_model_prediction,
     observe_prediction,
     observe_scaling,
 )
@@ -55,6 +56,42 @@ def app_settings(request: Request) -> Settings:
 def _require_api_key(x_api_key: str | None, settings: Settings) -> None:
     if settings.activate_api_key and x_api_key != settings.activate_api_key:
         raise HTTPException(status_code=401, detail="Invalid or missing X-API-Key")
+
+
+def _uploaded_store(request: Request):
+    store = getattr(request.app.state, "uploaded_store", None)
+    if store is None:
+        from pathlib import Path
+
+        from app.services.uploaded import UploadedModelStore
+
+        settings = request.app.state.settings
+        store = UploadedModelStore(Path(settings.model_artifacts_dir) / "uploads")
+        request.app.state.uploaded_store = store
+    return store
+
+
+async def _uploaded_record(
+    request: Request, model_id: int, x_api_key: str | None, settings: Settings
+) -> dict:
+    """Fetch an uploaded model and enforce ownership (404 hides others' models)."""
+    db_logger = request.app.state.prediction_logger
+    get_fn = getattr(db_logger, "get_uploaded_model", None)
+    record = await get_fn(model_id) if get_fn else None
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"Unknown uploaded model: {model_id}")
+    if settings.activate_api_key and x_api_key == settings.activate_api_key:
+        return record  # admin may test any model
+    api_key = getattr(request.state, "api_key", None)
+    if api_key:
+        if api_key.get("id") == record.get("owner_key_id"):
+            return record
+        user_fn = getattr(db_logger, "user_by_api_key_id", None)
+        owner_user = await user_fn(api_key["id"]) if user_fn else None
+        if owner_user and owner_user.get("id") == record.get("owner_user_id"):
+            return record
+        raise HTTPException(status_code=404, detail=f"Unknown uploaded model: {model_id}")
+    return record  # open mode: no keys configured
 
 
 async def resolve_active_version(request: Request) -> str:
@@ -104,6 +141,7 @@ async def predict(
     request: Request,
     response: Response,
     x_api_key: str | None = Header(default=None),
+    x_model_id: str | None = Header(default=None),
     settings: Settings = Depends(app_settings),
 ) -> PredictionResponse:
     await authorize_prediction(request, x_api_key)
@@ -113,16 +151,35 @@ async def predict(
     db_logger = request.app.state.prediction_logger
     started = time.perf_counter()
 
+    model_id = payload.model_id or (
+        int(x_model_id) if x_model_id and x_model_id.isdigit() else None
+    )
+    uploaded: dict | None = None
+    is_canary = False
     try:
-        if payload.model_version:
+        if model_id:
+            uploaded = await _uploaded_record(request, model_id, x_api_key, settings)
+            expected = int(uploaded["feature_count"])
+            if len(payload.features) != expected:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Model expects {expected} features, got {len(payload.features)}",
+                )
+            version = f"{uploaded['name']}@{uploaded['version']}"
+            loader = _uploaded_store(request).get_loader(uploaded)
+        elif payload.model_version:
             version, is_canary = payload.model_version, False
+            loader = registry.get_loader(version)
         else:
             version, is_canary = await select_version(request)
-        loader = registry.get_loader(version)
+            loader = registry.get_loader(version)
     except (FileNotFoundError, ValueError) as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    key = make_cache_key(version, payload.features)
+    cache_version = (
+        f"uploaded:{uploaded['id']}:{version}" if uploaded else version
+    )
+    key = make_cache_key(cache_version, payload.features)
     cached = await cache.get(key)
     if cached is not None:
         cache_hit = True
@@ -150,6 +207,20 @@ async def predict(
 
     latency_ms = (time.perf_counter() - started) * 1000
     observe_prediction("/predict", latency_ms / 1000, version, cache_hit)
+    if uploaded:
+        api_key_tmp = getattr(request.state, "api_key", None)
+        tenant_raw = (api_key_tmp or {}).get("name") or (
+            f"user:{uploaded.get('owner_user_id')}"
+            if uploaded.get("owner_user_id") else "open"
+        )
+        tenant = tenant_raw.removeprefix("user:")
+        observe_model_prediction(
+            tenant, uploaded["name"], str(uploaded["version"]),
+            latency_ms / 1000, cache_hit,
+        )
+        touch_fn = getattr(db_logger, "touch_uploaded_model", None)
+        if touch_fn:
+            await touch_fn(uploaded["id"])
     observe_confidence(float(result["confidence"]))
     api_key = getattr(request.state, "api_key", None)
     prediction_id = await db_logger.log(
@@ -161,10 +232,13 @@ async def predict(
             latency_ms=latency_ms,
             cache_hit=cache_hit,
             api_key_id=(api_key or {}).get("id"),
+            uploaded_model_id=uploaded["id"] if uploaded else None,
         )
     )
     response.headers["X-Model-Version"] = version
     response.headers["X-Canary"] = "true" if is_canary else "false"
+    if uploaded:
+        response.headers["X-Model-Id"] = str(uploaded["id"])
     return PredictionResponse(
         label=result["label"],
         confidence=result["confidence"],
@@ -174,6 +248,7 @@ async def predict(
         prediction_id=prediction_id,
         canary=is_canary,
         forecast=Forecast(**forecast) if forecast else None,
+        model_id=uploaded["id"] if uploaded else None,
     )
 
 

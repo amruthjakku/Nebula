@@ -35,6 +35,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         logging.basicConfig(level=settings.log_level)
         app.state.settings = settings
         app.state.registry = ModelRegistry(settings.model_artifacts_dir)
+        try:
+            from app.services.uploaded import UploadedModelStore
+
+            app.state.uploaded_store = UploadedModelStore(
+                Path(settings.model_artifacts_dir) / "uploads"
+            )
+        except Exception:
+            logging.getLogger(__name__).warning("Uploaded-model store unavailable", exc_info=True)
+            app.state.uploaded_store = None
         app.state.cache = await create_cache(settings)
         app.state.prediction_logger = await create_logger(settings)
         app.state.alert_notifier = AlertNotifier(
@@ -170,8 +179,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/", include_in_schema=False)
     async def index() -> FileResponse:
-        """Serve the admin dashboard at the root URL."""
-        return FileResponse(Path(__file__).parent / "admin" / "index.html")
+        """Developer portal at the root; /admin is the operations dashboard."""
+        return FileResponse(Path(__file__).parent / "dev" / "index.html")
 
     @app.get("/health")
     async def health() -> dict:

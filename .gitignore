@@ -24,6 +24,7 @@ __pycache__/
 model/artifacts/*/model.joblib
 model/artifacts/*.joblib
 model/artifacts/active.txt
+model/artifacts/uploads/
 .pytest_cache/
 .ruff_cache/
 .coverage

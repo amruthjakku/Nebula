@@ -1,0 +1,22 @@
+{
+  "version": "demo",
+  "accuracy": 0.7923124612523249,
+  "feature_count": 4,
+  "feature_names": [
+    "cpu_lag3",
+    "cpu_lag2",
+    "cpu_lag1",
+    "mem_lag1"
+  ],
+  "sample_input": [
+    0.4416155843647663,
+    0.4331291456739953,
+    0.4113634119105891,
+    0.3234448889340802
+  ],
+  "classes": [
+    "high",
+    "low",
+    "medium"
+  ]
+}

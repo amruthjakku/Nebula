@@ -10,16 +10,24 @@ Self-service: a signed-in developer can mint a low-quota API key from
 An admin identity is explicitly rejected here so operators use /admin.
 """
 
+import asyncio
 import hmac
+import random
+import secrets
 import time
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
-from fastapi import APIRouter, Body, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Body, File, Form, Header, HTTPException, Query, Request, UploadFile
 
 from app.core.auth import hash_password, issue_token, verify_password, verify_token
+from app.monitoring.metrics import observe_model_prediction, observe_prediction
 from app.monitoring.quality import compute_quality
 from app.schemas.prediction import MintKeyRequest, UserLogin, UserRegister
+from app.services.cache import make_cache_key
+from app.services.logger import PredictionLogRow
 from app.services.security import generate_key, hash_key
+from app.services.uploaded import UploadedModelStore
 
 router = APIRouter(prefix="/dev/api", tags=["developer"])
 
@@ -256,6 +264,9 @@ async def me(
             "user": {"username": identity["username"], "role": identity["role"]},
             "usage": {**_zero_usage(), "used_this_minute": 0, "remaining_this_minute": None},
             "active_version": active_version,
+            "grafana_url_base": getattr(
+                request.app.state.settings, "grafana_public_url", None
+            ),
             "server_time": datetime.now(UTC).isoformat(),
         }
     usage = await logger.usage_by_key(key["id"])
@@ -283,6 +294,9 @@ async def me(
             "remaining_this_minute": max(quota - used, 0) if quota else None,
         },
         "active_version": active_version,
+        "grafana_url_base": getattr(
+            request.app.state.settings, "grafana_public_url", None
+        ),
         "server_time": datetime.now(UTC).isoformat(),
     }
 
@@ -352,4 +366,400 @@ async def quality(
         "thresholds": live.get("thresholds"),
         "alerts": live.get("alerts"),
         "yours": mine,
+    }
+
+
+# -- uploaded models ----------------------------------------------------------
+
+
+def _store(request: Request) -> UploadedModelStore:
+    store = getattr(request.app.state, "uploaded_store", None)
+    if store is None:
+        settings = request.app.state.settings
+        root = Path(getattr(settings, "model_artifacts_dir", "model/artifacts")) / "uploads"
+        store = UploadedModelStore(root)
+        request.app.state.uploaded_store = store
+    return store
+
+
+async def _owners(request: Request, identity: dict) -> tuple[int | None, int | None]:
+    """Resolve (owner_user_id, owner_key_id) for creation/scoping."""
+    logger = request.app.state.prediction_logger
+    key = identity.get("key")
+    owner_user_id = identity.get("user_id")
+    owner_key_id = key["id"] if key else None
+    if owner_user_id is None and key:
+        user = None
+        user_fn = getattr(logger, "user_by_api_key_id", None)
+        if user_fn:
+            user = await user_fn(key["id"])
+        if user:
+            owner_user_id = user.get("id")
+    if owner_user_id is not None and owner_key_id is None and identity.get("username"):
+        # Bearer user whose linked key was inactive/missing in _identity.
+        user = await logger.get_user(identity["username"])
+        if user and user.get("api_key_id"):
+            owner_key_id = user["api_key_id"]
+    return owner_user_id, owner_key_id
+
+
+def _owns(
+    record: dict, owner_user_id: int | None, owner_key_id: int | None, identity: dict
+) -> bool:
+    if owner_user_id is not None and record.get("owner_user_id") == owner_user_id:
+        return True
+    key_ids = {owner_key_id}
+    if identity.get("key"):
+        key_ids.add(identity["key"].get("id"))
+    key_ids.discard(None)
+    return record.get("owner_key_id") in key_ids
+
+
+async def _scoped_models(
+    request: Request, identity: dict
+) -> tuple[list[dict], int | None, int | None]:
+    owner_user_id, owner_key_id = await _owners(request, identity)
+    logger = request.app.state.prediction_logger
+    models = await logger.list_uploaded_models(
+        owner_user_id=owner_user_id, owner_key_id=owner_key_id
+    )
+    return models, owner_user_id, owner_key_id
+
+
+async def _default_version(
+    request: Request, identity: dict, name: str, provided: str | None
+) -> str:
+    if provided:
+        return provided
+    existing, _, _ = await _scoped_models(request, identity)
+    same_name = [m for m in existing if m.get("name") == name]
+    return "v1" if not same_name else f"v{len(same_name) + 1}"
+
+
+async def _create_record(
+    request: Request,
+    identity: dict,
+    *,
+    name: str,
+    version: str | None,
+    accuracy: float | None,
+    storage_key: str,
+    path: Path,
+    meta: dict,
+) -> dict:
+    owner_user_id, owner_key_id = await _owners(request, identity)
+    resolved_version = await _default_version(request, identity, name, version)
+    record = {
+        "owner_user_id": owner_user_id,
+        "owner_key_id": owner_key_id,
+        "name": name,
+        "version": resolved_version,
+        "storage_key": storage_key,
+        "artifact_path": str(path),
+        "feature_count": meta.get("feature_count"),
+        "classes_json": meta.get("classes"),
+        "classes": meta.get("classes"),
+        "accuracy": accuracy,
+        "status": "ready",
+    }
+    return await request.app.state.prediction_logger.create_uploaded_model(record)
+
+
+@router.post("/models", status_code=201)
+async def upload_model(
+    request: Request,
+    name: str = Form(...),
+    file: UploadFile = File(...),
+    version: str | None = Form(default=None),
+    accuracy: float | None = Form(default=None),
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> dict:
+    identity = await _identity(request, x_api_key, authorization)
+    settings = request.app.state.settings
+    max_bytes = int(getattr(settings, "upload_max_bytes", 5_000_000) or 5_000_000)
+    data = await file.read()
+    if len(data) > max_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Model file is too large (max {max_bytes} bytes)",
+        )
+    storage_key = secrets.token_hex(8)
+    try:
+        path, meta = _store(request).save_upload(storage_key, data)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return await _create_record(
+        request, identity, name=name, version=version, accuracy=accuracy,
+        storage_key=storage_key, path=path, meta=meta,
+    )
+
+
+@router.get("/models")
+async def list_models(
+    request: Request,
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> dict:
+    identity = await _identity(request, x_api_key, authorization)
+    models, _, _ = await _scoped_models(request, identity)
+    tenant = identity.get("username") or (
+        identity["key"].get("name") if identity.get("key") else "unknown"
+    )
+    out = []
+    for model in models:
+        entry = dict(model)
+        entry["grafana"] = {"tenant": tenant, "model": model.get("name")}
+        out.append(entry)
+    return {"models": out}
+
+
+@router.post("/models/demo", status_code=201)
+async def clone_demo_model(
+    request: Request,
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> dict:
+    identity = await _identity(request, x_api_key, authorization)
+    settings = request.app.state.settings
+    demo_path = Path(getattr(settings, "demo_model_path", "model/samples/tiny_cpu_model.joblib"))
+    if not demo_path.exists():
+        raise HTTPException(
+            status_code=404,
+            detail="Bundled demo model is not available on this server",
+        )
+    storage_key = secrets.token_hex(8)
+    try:
+        path, meta = _store(request).clone_demo(storage_key, demo_path)
+    except FileNotFoundError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail="Bundled demo model is not available on this server",
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return await _create_record(
+        request, identity, name="tiny-cpu-demo", version=None, accuracy=None,
+        storage_key=storage_key, path=path, meta=meta,
+    )
+
+
+@router.post("/models/{model_id}/predict")
+async def predict_uploaded_model(
+    model_id: int,
+    request: Request,
+    payload: dict = Body(...),
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> dict:
+    identity = await _identity(request, x_api_key, authorization)
+    logger = request.app.state.prediction_logger
+    record = await logger.get_uploaded_model(model_id)
+    owner_user_id, owner_key_id = await _owners(request, identity)
+    if record is None or not _owns(record, owner_user_id, owner_key_id, identity):
+        raise HTTPException(status_code=404, detail="Model not found")
+    features_raw = payload.get("features") if isinstance(payload, dict) else None
+    if not isinstance(features_raw, list):
+        raise HTTPException(status_code=422, detail="Provide features as a list of numbers")
+    try:
+        features = [float(v) for v in features_raw]
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Features must be numbers") from exc
+    expected = record.get("feature_count")
+    if expected is not None and len(features) != int(expected):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Model expects {expected} features, got {len(features)}",
+        )
+    try:
+        loader = _store(request).get_loader(record)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Could not load model: {exc}") from exc
+    started = time.perf_counter()
+    try:
+        prediction = loader.predict(features)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Model prediction failed: {exc}") from exc
+    latency_ms = (time.perf_counter() - started) * 1000
+    label = str(prediction.label)
+    confidence = float(prediction.confidence)
+    name = record.get("name")
+    version = str(record.get("version"))
+    await logger.log(
+        PredictionLogRow(
+            model_version=f"{name}@{version}",
+            input_features=features,
+            output_label=label,
+            confidence=confidence,
+            latency_ms=latency_ms,
+            cache_hit=False,
+            api_key_id=identity["key"]["id"] if identity.get("key") else None,
+            uploaded_model_id=model_id,
+        )
+    )
+    touch_fn = getattr(logger, "touch_uploaded_model", None)
+    if touch_fn:
+        await touch_fn(model_id)
+    return {
+        "label": label,
+        "confidence": confidence,
+        "model_id": model_id,
+        "model_version": version,
+        "latency_ms": round(latency_ms, 3),
+    }
+
+
+# -- simulated traffic ----------------------------------------------------------
+# Server-side generator: fires real predictions through the same cache/log/
+# metrics path as /predict so dashboards move. Bounded on every axis.
+
+
+def _traffic_jobs(request: Request) -> dict:
+    jobs = getattr(request.app.state, "traffic_jobs", None)
+    if jobs is None:
+        jobs = {}
+        request.app.state.traffic_jobs = jobs
+    return jobs
+
+
+def _tenant_label(identity: dict, record: dict) -> str:
+    if identity.get("username"):
+        return identity["username"]
+    key = identity.get("key") or {}
+    name = key.get("name") or ""
+    if name:
+        return name.removeprefix("user:")
+    if record.get("owner_user_id"):
+        return f"user:{record['owner_user_id']}"
+    return "open"
+
+
+async def _traffic_worker(
+    request: Request, record: dict, tenant: str, api_key_id: int | None,
+    total: int, duration: int,
+) -> None:
+    job = _traffic_jobs(request)[record["id"]]
+    settings = request.app.state.settings
+    store = _store(request)
+    db_logger = request.app.state.prediction_logger
+    cache = request.app.state.cache
+    feature_count = int(record.get("feature_count") or 4)
+    version_label = f"{record.get('name')}@{record.get('version')}"
+    interval = duration / total if total else 0
+    try:
+        loader = store.get_loader(record)
+    except Exception:
+        job["errors"] += total
+        job["running"] = False
+        return
+    for _ in range(total):
+        started = time.perf_counter()
+        features = [round(random.uniform(0.05, 0.95), 4) for _ in range(feature_count)]
+        cache_key = make_cache_key(
+            f"uploaded:{record['id']}:{version_label}", features
+        )
+        try:
+            cached = await cache.get(cache_key)
+            if cached is not None:
+                result, cache_hit = cached, True
+            else:
+                prediction = loader.predict(features)
+                result = {
+                    "label": prediction.label,
+                    "confidence": prediction.confidence,
+                }
+                await cache.set(cache_key, result, settings.cache_ttl_seconds)
+                cache_hit = False
+        except Exception:
+            job["errors"] += 1
+            job["sent"] += 1
+            await asyncio.sleep(interval)
+            continue
+        latency_ms = (time.perf_counter() - started) * 1000
+        observe_prediction("/predict", latency_ms / 1000, version_label, cache_hit)
+        observe_model_prediction(
+            tenant, str(record.get("name")), str(record.get("version")),
+            latency_ms / 1000, cache_hit,
+        )
+        await db_logger.log(
+            PredictionLogRow(
+                model_version=version_label,
+                input_features=features,
+                output_label=str(result["label"]),
+                confidence=float(result["confidence"]),
+                latency_ms=latency_ms,
+                cache_hit=cache_hit,
+                api_key_id=api_key_id,
+                uploaded_model_id=record["id"],
+            )
+        )
+        job["sent"] += 1
+        await asyncio.sleep(interval)
+    touch_fn = getattr(db_logger, "touch_uploaded_model", None)
+    if touch_fn:
+        await touch_fn(record["id"])
+    job["running"] = False
+
+
+@router.post("/models/{model_id}/traffic")
+async def start_traffic(
+    model_id: int,
+    request: Request,
+    payload: dict = Body(default={}),
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> dict:
+    identity = await _identity(request, x_api_key, authorization)
+    logger = request.app.state.prediction_logger
+    record = await logger.get_uploaded_model(model_id)
+    owner_user_id, owner_key_id = await _owners(request, identity)
+    if record is None or not _owns(record, owner_user_id, owner_key_id, identity):
+        raise HTTPException(status_code=404, detail="Model not found")
+    settings = request.app.state.settings
+    total = int(payload.get("total_requests") or 120)
+    duration = int(payload.get("duration_seconds") or 30)
+    total = max(1, min(total, int(getattr(settings, "traffic_max_requests", 600))))
+    duration = max(1, min(duration, int(getattr(settings, "traffic_max_duration_seconds", 120))))
+    jobs = _traffic_jobs(request)
+    existing = jobs.get(model_id)
+    if existing and existing.get("running"):
+        raise HTTPException(status_code=409, detail="Traffic simulation already running")
+    jobs[model_id] = {
+        "running": True, "sent": 0, "errors": 0,
+        "total_requests": total, "duration_seconds": duration,
+    }
+    tenant = _tenant_label(identity, record)
+    api_key_id = identity["key"]["id"] if identity.get("key") else record.get("owner_key_id")
+    task = asyncio.create_task(
+        _traffic_worker(request, record, tenant, api_key_id, total, duration)
+    )
+    jobs[model_id]["task"] = task
+    return {
+        "started": True, "running": True, "sent": 0, "errors": 0,
+        "total_requests": total, "duration_seconds": duration,
+    }
+
+
+@router.get("/models/{model_id}/traffic")
+async def traffic_status(
+    model_id: int,
+    request: Request,
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> dict:
+    identity = await _identity(request, x_api_key, authorization)
+    logger = request.app.state.prediction_logger
+    record = await logger.get_uploaded_model(model_id)
+    owner_user_id, owner_key_id = await _owners(request, identity)
+    if record is None or not _owns(record, owner_user_id, owner_key_id, identity):
+        raise HTTPException(status_code=404, detail="Model not found")
+    job = _traffic_jobs(request).get(model_id)
+    if not job:
+        return {"running": False, "sent": 0, "errors": 0, "total_requests": 0}
+    return {
+        "running": bool(job.get("running")),
+        "sent": job.get("sent", 0),
+        "errors": job.get("errors", 0),
+        "total_requests": job.get("total_requests", 0),
+        "duration_seconds": job.get("duration_seconds", 0),
     }

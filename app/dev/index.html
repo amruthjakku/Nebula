@@ -5,52 +5,100 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nebula Developer</title>
 <style>
-  :root { --bg:#0f172a; --panel:#1e293b; --line:#334155; --text:#e2e8f0; --muted:#94a3b8;
-          --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --blue:#38bdf8; }
+  :root { --bg:#0f172a; --panel:#1e293b; --panel-2:#16233a; --line:#334155; --text:#e2e8f0; --muted:#94a3b8;
+          --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --blue:#38bdf8; --accent:#2563eb; --accent-hover:#1d4ed8;
+          --ring:0 0 0 3px rgba(56,189,248,.35); --shadow:0 10px 30px rgba(2,6,23,.35); }
   * { box-sizing: border-box; }
-  body { margin:0; font-family: system-ui, Segoe UI, sans-serif; background:var(--bg); color:var(--text); }
-  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between;
-           padding:14px 20px; background:var(--panel); border-bottom:1px solid var(--line); }
-  h1 { font-size:20px; margin:0; } h1 span { color:var(--blue); }
+  html { scroll-behavior:smooth; }
+  body { margin:0; font-family: system-ui, Segoe UI, sans-serif; background:var(--bg); color:var(--text); line-height:1.45; }
+  header { position:sticky; top:0; z-index:20; display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between;
+           padding:14px 20px; background:rgba(30,41,59,.96); border-bottom:1px solid var(--line); box-shadow:0 1px 0 rgba(148,163,184,.08), 0 8px 24px rgba(2,6,23,.18); }
+  h1 { font-size:20px; margin:0; letter-spacing:-.01em; } h1 span { color:var(--blue); }
   .sub { color:var(--muted); font-size:12px; }
-  main { padding:20px; display:grid; gap:16px; max-width:1180px; margin:0 auto; }
+  main { padding:20px; display:grid; gap:16px; max-width:1180px; margin:0 auto; width:100%; }
   .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(168px,1fr)); gap:12px; }
-  .card, .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .card, .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; box-shadow:var(--shadow); }
+  .card { transition:border-color .15s ease, transform .15s ease; }
+  .card:hover { border-color:#475569; }
   .card .k { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
-  .card .v { font-size:24px; font-weight:700; margin-top:4px; }
+  .card .v { font-size:24px; font-weight:700; margin-top:4px; overflow-wrap:anywhere; }
   .card .v.small { font-size:17px; }
   .panel h2 { margin:0 0 10px; font-size:15px; }
-  table { width:100%; border-collapse:collapse; font-size:13px; }
-  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); }
-  th { color:var(--muted); font-weight:600; }
-  button { background:#2563eb; color:#fff; border:0; border-radius:6px; padding:7px 13px; cursor:pointer; font-size:13px; }
-  button:hover { background:#1d4ed8; } button.secondary { background:#334155; }
+  .table-wrap { overflow-x:auto; border:1px solid var(--line); border-radius:10px; background:var(--panel-2); }
+  .table-wrap:focus-visible { outline:2px solid var(--blue); outline-offset:2px; box-shadow:var(--ring); }
+  table { width:100%; border-collapse:collapse; font-size:13px; min-width:620px; }
+  #preds-table, .panel > .table-wrap table { min-width:720px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  tbody tr:last-child td { border-bottom:0; }
+  tbody tr:hover td { background:rgba(56,189,248,.04); }
+  th { color:var(--muted); font-weight:600; background:rgba(15,23,42,.45); white-space:nowrap; }
+  button { background:var(--accent); color:#fff; border:0; border-radius:7px; padding:8px 14px; cursor:pointer; font-size:13px; font-weight:600; transition:background .15s ease, transform .05s ease; }
+  button:hover { background:var(--accent-hover); } button:active { transform:translateY(1px); }
+  button:disabled { opacity:.55; cursor:not-allowed; transform:none; }
+  button.secondary { background:#334155; }
   button.secondary:hover { background:#475569; }
-  input { background:#0f172a; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px 10px; }
-  .badge { padding:2px 8px; border-radius:999px; font-size:11px; background:#334155; }
+  input { background:#0f172a; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:8px 10px; font:inherit; font-size:13px; }
+  input::placeholder { color:#64748b; }
+  input:focus { border-color:var(--blue); outline:none; box-shadow:var(--ring); }
+  button:focus-visible, a.nav:focus-visible, input:focus-visible { outline:2px solid var(--blue); outline-offset:2px; box-shadow:var(--ring); }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; background:#334155; white-space:nowrap; }
   .badge.on { background:#14532d; color:#86efac; } .badge.warn { background:#451a03; color:#fcd34d; }
   #err { color:#fca5a5; font-size:13px; min-height:18px; }
+  #err:not(:empty) { background:rgba(239,68,68,.12); border:1px solid rgba(239,68,68,.45); border-radius:8px; padding:8px 10px; }
   .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-  a.nav { color:var(--blue); font-size:13px; text-decoration:none; }
+  a.nav { color:var(--blue); font-size:13px; text-decoration:none; border-radius:4px; padding:2px 4px; }
   a.nav:hover { text-decoration:underline; }
   pre { font-size:12px; color:var(--muted); background:#0f172a; border:1px solid var(--line);
-        border-radius:8px; padding:10px; overflow:auto; margin:0; }
+        border-radius:8px; padding:12px; overflow:auto; margin:0; line-height:1.55; }
   code { background:#0f172a; border:1px solid var(--line); border-radius:4px; padding:1px 5px; font-size:12px; }
   .quota { height:10px; background:#0f172a; border:1px solid var(--line); border-radius:999px; overflow:hidden; }
-  .quota > div { height:100%; background:var(--green); width:0; transition:width .3s; }
+  .quota > div { height:100%; background:var(--green); width:0; transition:width .35s ease, background .2s ease; border-radius:999px; }
   .quota > div.hot { background:var(--amber); } .quota > div.max { background:var(--red); }
-  .chart { display:flex; align-items:flex-end; gap:2px; height:96px; padding-top:6px; }
-  .chart .bar { flex:1; min-width:3px; background:var(--blue); opacity:.8; border-radius:2px 2px 0 0; height:2px; }
-  .chart .bar:hover { opacity:1; }
+  .chart { display:flex; align-items:flex-end; gap:2px; height:96px; padding-top:6px; border-bottom:1px solid var(--line); }
+  .chart .bar { flex:1; min-width:3px; background:var(--blue); opacity:.8; border-radius:2px 2px 0 0; height:2px; transition:opacity .15s ease; }
+  .chart .bar:hover, .chart .bar:focus-visible { opacity:1; }
   .axis { display:flex; justify-content:space-between; color:var(--muted); font-size:11px; margin-top:4px; }
   .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; }
+  #dash { gap:16px; }
   .muted { color:var(--muted); }
-  #login { max-width:560px; margin:8vh auto 0; }
-  #login p { line-height:1.5; }
+  .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+  /* First-run login card + numbered steps */
+  #login { max-width:560px; width:100%; margin:6vh auto 0; padding:22px; box-shadow:0 18px 44px rgba(2,6,23,.45); }
+  #login p { line-height:1.55; }
+  #login form { margin-top:12px; }
+  #login form input { flex:1 1 180px; min-width:0; }
+  .steps { list-style:none; counter-reset:step; margin:14px 0 4px; padding:0; display:grid; gap:8px; }
+  .steps li { counter-increment:step; display:flex; gap:10px; align-items:flex-start; color:var(--muted); font-size:13px; line-height:1.45; }
+  .steps li::before { content:counter(step); flex:0 0 auto; width:22px; height:22px; margin-top:1px; display:inline-flex; align-items:center; justify-content:center;
+                      border-radius:50%; border:1px solid var(--line); background:#0f172a; color:var(--blue); font-size:12px; font-weight:700; }
+  .steps strong { color:var(--text); font-weight:600; }
   #dash { display:none; }
   .hidden { display:none !important; }
   .divider { border:0; border-top:1px solid var(--line); margin:16px 0; }
   #mintedkey { word-break:break-all; padding:8px 10px; }
+  #models-table td { vertical-align:top; }
+  .predict-input { max-width:190px; width:100%; }
+  .predict-result, .traffic-status { display:block; margin-top:4px; min-height:1em; }
+  .model-actions .row + .row { margin-top:6px; }
+  .traffic-progress { height:4px; margin-top:6px; max-width:260px; background:#0f172a; border:1px solid var(--line); border-radius:999px; overflow:hidden; }
+  .traffic-progress-bar { height:100%; width:0%; background:var(--blue); border-radius:999px; transition:width .3s ease; }
+  input[type="file"] { max-width:260px; color:var(--muted); }
+  @media (max-width:640px) {
+    header { padding:12px 14px; }
+    main { padding:14px; gap:12px; }
+    #login { margin-top:2vh; padding:16px; }
+    #login form > *, #model-upload-form > * { flex:1 1 100%; width:100%; max-width:none; }
+    #login form button, #model-upload-form button { width:100%; }
+    .cards { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .card .v { font-size:19px; }
+    .grid2 { grid-template-columns:1fr; }
+    .predict-input { max-width:none; }
+    .traffic-progress { max-width:none; }
+  }
+  @media (prefers-reduced-motion:reduce) {
+    html { scroll-behavior:auto; }
+    *, *::before, *::after { transition:none !important; }
+  }
 </style>
 </head>
 <body>
@@ -68,18 +116,24 @@
 </header>
 
 <main>
-  <div id="err"></div>
+  <div id="err" role="alert" aria-live="polite"></div>
 
-  <section class="panel" id="login">
-    <h2>Log in or create account</h2>
+  <section class="panel" id="login" aria-labelledby="login-title">
+    <h2 id="login-title">Log in or create account</h2>
     <p class="muted">
       Use your username and password — no admin-issued key needed for this dashboard.
-      New here? Pick a username and password, create your account, then mint your API key below.
-      You only need that key when calling the API itself (e.g. <code>POST /predict</code>).
+      You only need your minted key when calling the API itself (e.g. <code>POST /predict</code>).
     </p>
+    <ol class="steps" aria-label="Getting started">
+      <li><span><strong>Create account</strong> — pick a username and password, then log in.</span></li>
+      <li><span><strong>Mint API key</strong> — generate a key below for calling the API.</span></li>
+      <li><span><strong>Upload model &amp; simulate traffic</strong> — upload a model (or use the sample) and try predictions.</span></li>
+    </ol>
     <form id="userloginform" class="row">
-      <input id="username" type="text" placeholder="Username" size="20" autocomplete="username">
-      <input id="password" type="password" placeholder="Password" size="20" autocomplete="current-password">
+      <label class="sr-only" for="username">Username</label>
+      <input id="username" type="text" placeholder="Username" size="20" autocomplete="username" aria-label="Username">
+      <label class="sr-only" for="password">Password</label>
+      <input id="password" type="password" placeholder="Password" size="20" autocomplete="current-password" aria-label="Password">
       <button type="submit">Login</button>
       <button id="register" type="button" class="secondary">Create account</button>
     </form>
@@ -103,6 +157,28 @@
   </section>
 
   <div id="dash">
+    <section class="panel" id="models-panel">
+      <h2>My models</h2>
+      <p class="sub" style="margin-top:0">Upload a trained model file (.joblib, .pkl, .pickle), or use the bundled sample model to try predictions and simulated traffic.</p>
+      <form id="model-upload-form" class="row">
+        <label class="sr-only" for="model-name">Model name</label>
+        <input id="model-name" name="name" type="text" placeholder="Model name" size="20" autocomplete="off" aria-label="Model name">
+        <label class="sr-only" for="model-file">Model file</label>
+        <input id="model-file" name="file" type="file" accept=".joblib,.pkl,.pickle" aria-label="Model file">
+        <label class="sr-only" for="model-accuracy">Accuracy (optional)</label>
+        <input id="model-accuracy" name="accuracy" type="text" placeholder="Accuracy (optional)" size="16" autocomplete="off" aria-label="Accuracy (optional)">
+        <button id="model-upload-btn" type="submit">Upload model</button>
+        <button id="use-sample" type="button" class="secondary">Use sample model</button>
+      </form>
+      <p class="sub" id="models-status" style="margin-top:8px" aria-live="polite"></p>
+      <div class="table-wrap" tabindex="0" aria-label="My models table, scroll horizontally if needed">
+        <table id="models-table">
+          <thead><tr><th>Name</th><th>Version</th><th>Status</th><th>Features</th><th>Accuracy</th><th>Created</th><th>Actions</th></tr></thead>
+          <tbody id="models-body"><tr><td colspan="7" class="muted">No models yet — upload one or use the sample model.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
     <section class="cards" id="cards"></section>
 
     <div class="grid2">
@@ -112,7 +188,7 @@
           <span id="quotatext" class="sub">—</span>
           <span id="quotanote" class="sub"></span>
         </div>
-        <div class="quota"><div id="quotabar"></div></div>
+        <div class="quota" role="progressbar" aria-label="Quota used this minute" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="quotabar"></div></div>
         <div class="sub" id="quotafoot" style="margin-top:8px"></div>
       </section>
 
@@ -125,16 +201,18 @@
 
     <section class="panel">
       <h2>Your requests <span class="sub" id="usage-range">last 24 hours</span></h2>
-      <div class="chart" id="chart"></div>
+      <div class="chart" id="chart" role="img" aria-label="Requests in the last 24 hours"></div>
       <div class="axis"><span id="axis-start">—</span><span id="axis-mid">—</span><span id="axis-end">now</span></div>
     </section>
 
     <section class="panel">
       <h2>Recent predictions</h2>
-      <table>
-        <thead><tr><th>ID</th><th>When</th><th>Model</th><th>Input</th><th>Prediction</th><th>Latency</th><th>Cache</th><th>Actual</th></tr></thead>
-        <tbody id="preds"></tbody>
-      </table>
+      <div class="table-wrap" tabindex="0" aria-label="Recent predictions table, scroll horizontally if needed">
+        <table id="preds-table">
+          <thead><tr><th>ID</th><th>When</th><th>Model</th><th>Input</th><th>Prediction</th><th>Latency</th><th>Cache</th><th>Actual</th></tr></thead>
+          <tbody id="preds"></tbody>
+        </table>
+      </div>
     </section>
 
     <section class="panel">
@@ -155,9 +233,18 @@ const TOKEN_STORE = 'nebula_dev_token';
 const USER_STORE = 'nebula_dev_username';
 let token = localStorage.getItem(TOKEN_STORE) || '';
 let loggedInUser = localStorage.getItem(USER_STORE) || '';
+let currentMe = null;
+let trafficTimers = {};
+let trafficTotals = {};
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct = v => (v == null ? '—' : (v * 100).toFixed(1) + '%');
+const fmtAccuracy = v => {
+  if (v == null || v === '') return '—';
+  const n = Number(v);
+  if (Number.isNaN(n)) return esc(v);
+  return n <= 1 ? pct(n) : `${n}%`;
+};
 const when = iso => {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -234,6 +321,14 @@ function signOut(reload = true) {
   localStorage.removeItem(USER_STORE);
   token = '';
   loggedInUser = '';
+  currentMe = null;
+  Object.values(trafficTimers).forEach(clearInterval);
+  trafficTimers = {};
+  trafficTotals = {};
+  const modelsBody = $('#models-body');
+  if (modelsBody) modelsBody.innerHTML = '<tr><td colspan="7" class="muted">No models yet — upload one or use the sample model.</td></tr>';
+  const modelsStatus = $('#models-status');
+  if (modelsStatus) modelsStatus.textContent = '';
   $('#password').value = '';
   $('#mintedkey').textContent = '';
   $('#mint-meta').textContent = '';
@@ -265,6 +360,167 @@ function renderChart(buckets, hours) {
   $('#usage-range').textContent = `last ${hours} hour${hours === 1 ? '' : 's'}`;
 }
 
+function findModelEl(cls, id) {
+  const all = document.querySelectorAll('#models-body .' + cls);
+  for (const el of all) if (el.dataset && el.dataset.modelId === String(id)) return el;
+  return null;
+}
+
+function grafanaLink(m) {
+  const base = currentMe && currentMe.grafana_url_base;
+  if (!base) return '';
+  const tenant = (m.grafana && m.grafana.tenant) || (currentMe.user && currentMe.user.username) || (currentMe.key && currentMe.key.name) || currentMe.username || loggedInUser || '';
+  const href = base + '?var-tenant=' + encodeURIComponent(tenant) + '&var-model=' + encodeURIComponent(m.name || '');
+  return `<a class="nav" href="${esc(href)}" target="_blank" rel="noreferrer">View in Grafana</a>`;
+}
+
+function renderModels(models, preserved = {}) {
+  const body = $('#models-body');
+  if (!body) return;
+  if (!models || !models.length) {
+    body.innerHTML = '<tr><td colspan="7" class="muted">No models yet — upload one or use the sample model.</td></tr>';
+    return;
+  }
+  body.innerHTML = models.map(m => {
+    const id = m.id;
+    const kept = preserved[String(id)] || {};
+    const status = m.status || '—';
+    const statusClass = ['ready', 'active', 'trained', 'ok', 'serving'].includes(String(status).toLowerCase()) ? 'on' : '';
+    const featuresText = kept.features != null ? kept.features : '0.42,0.55,0.61,0.48';
+    return `<tr>
+      <td>${esc(m.name || '—')}</td>
+      <td>${esc(m.version == null || m.version === '' ? '—' : m.version)}</td>
+      <td><span class="badge ${statusClass}">${esc(status)}</span></td>
+      <td>${esc(m.feature_count != null ? m.feature_count : '—')}</td>
+      <td>${fmtAccuracy(m.accuracy)}</td>
+      <td class="muted">${when(m.created_at)}</td>
+      <td class="model-actions">
+        <div class="row">
+          <input class="predict-input" type="text" data-model-id="${esc(id)}" value="${esc(featuresText)}" size="22" autocomplete="off" aria-label="Comma-separated features">
+          <button type="button" class="secondary predict-btn" data-model-id="${esc(id)}">Predict</button>
+        </div>
+        <span class="predict-result sub" data-model-id="${esc(id)}">${esc(kept.predictResult || '')}</span>
+        <div class="row">
+          <button type="button" class="secondary traffic-btn" data-model-id="${esc(id)}"${trafficTimers[String(id)] ? ' disabled' : ''}>${esc(kept.trafficBtn || 'Simulate traffic')}</button>
+          ${grafanaLink(m)}
+        </div>
+        <span class="traffic-status sub" data-model-id="${esc(id)}">${esc(kept.trafficStatus || '')}</span>
+        <div class="traffic-progress" aria-hidden="true"><div class="traffic-progress-bar" data-model-id="${esc(id)}" style="width:${esc(kept.trafficProgress || '0%')}"></div></div>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+async function loadModels() {
+  if (!token) return;
+  const preserved = {};
+  document.querySelectorAll('#models-body .predict-input').forEach(inp => {
+    const k = inp.dataset.modelId;
+    preserved[k] = preserved[k] || {};
+    preserved[k].features = inp.value;
+  });
+  document.querySelectorAll('#models-body .predict-result').forEach(el => {
+    const k = el.dataset.modelId;
+    preserved[k] = preserved[k] || {};
+    preserved[k].predictResult = el.textContent;
+  });
+  document.querySelectorAll('#models-body .traffic-status').forEach(el => {
+    const k = el.dataset.modelId;
+    preserved[k] = preserved[k] || {};
+    preserved[k].trafficStatus = el.textContent;
+  });
+  document.querySelectorAll('#models-body .traffic-btn').forEach(el => {
+    const k = el.dataset.modelId;
+    preserved[k] = preserved[k] || {};
+    if (trafficTimers[k]) preserved[k].trafficBtn = el.textContent;
+  });
+  document.querySelectorAll('#models-body .traffic-progress-bar').forEach(el => {
+    const k = el.dataset.modelId;
+    preserved[k] = preserved[k] || {};
+    preserved[k].trafficProgress = el.style.width || '0%';
+  });
+  try {
+    const data = await api('/dev/api/models');
+    const models = Array.isArray(data) ? data : (data.models || []);
+    renderModels(models, preserved);
+  } catch (e) {
+    $('#err').textContent = e.message;
+    const st = $('#models-status');
+    if (st) st.textContent = e.message;
+  }
+}
+
+function setTrafficProgress(id, pctValue) {
+  const bar = findModelEl('traffic-progress-bar', id);
+  if (!bar) return;
+  const n = Number.isFinite(Number(pctValue)) ? Math.max(0, Math.min(100, Number(pctValue))) : 0;
+  bar.style.width = `${Math.round(n)}%`;
+}
+
+function stopTraffic(id, resetBtn = false) {
+  const k = String(id);
+  if (trafficTimers[k]) { clearInterval(trafficTimers[k]); delete trafficTimers[k]; }
+  if (resetBtn) {
+    const btn = findModelEl('traffic-btn', id);
+    if (btn) { btn.disabled = false; btn.textContent = 'Simulate traffic'; }
+    setTrafficProgress(id, 0);
+  }
+}
+
+function updateTrafficUI(id, data) {
+  const total = data.total_requests != null ? data.total_requests : (trafficTotals[String(id)] || 120);
+  const sent = data.sent != null ? data.sent : 0;
+  const errors = data.errors != null ? data.errors : 0;
+  const statusEl = findModelEl('traffic-status', id);
+  if (statusEl) statusEl.textContent = data.running
+    ? `running… sent ${sent}/${total} · errors ${errors}`
+    : `done — sent ${sent}/${total} · errors ${errors}`;
+  setTrafficProgress(id, total ? (sent / total) * 100 : 0);
+  const btn = findModelEl('traffic-btn', id);
+  if (btn) {
+    btn.disabled = !!data.running;
+    btn.textContent = data.running ? `running… sent ${sent}/${total}` : 'Simulate traffic';
+  }
+}
+
+async function pollTraffic(id) {
+  const tick = async () => {
+    try {
+      const data = await api(`/dev/api/models/${encodeURIComponent(id)}/traffic`);
+      updateTrafficUI(id, data);
+      if (!data.running) stopTraffic(id);
+    } catch (e) {
+      const statusEl = findModelEl('traffic-status', id);
+      if (statusEl) statusEl.textContent = `Error: ${e.message}`;
+      stopTraffic(id, true);
+    }
+  };
+  trafficTimers[String(id)] = setInterval(tick, 2000);
+  await tick();
+}
+
+async function startTraffic(id) {
+  stopTraffic(id, true);
+  const statusEl = findModelEl('traffic-status', id);
+  const btn = findModelEl('traffic-btn', id);
+  if (statusEl) statusEl.textContent = 'starting…';
+  setTrafficProgress(id, 0);
+  if (btn) { btn.disabled = true; btn.textContent = 'running…'; }
+  try {
+    const data = await api(`/dev/api/models/${encodeURIComponent(id)}/traffic`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ total_requests: 120, duration_seconds: 30 }),
+    });
+    trafficTotals[String(id)] = data.total_requests != null ? data.total_requests : 120;
+    if (statusEl) statusEl.textContent = data.started ? `running… sent 0/${trafficTotals[String(id)]}` : 'Traffic already running…';
+    await pollTraffic(id);
+  } catch (e) {
+    if (statusEl) statusEl.textContent = `Error: ${e.message}`;
+    stopTraffic(id, true);
+  }
+}
+
 async function refresh() {
   if (!token) return;
   try {
@@ -275,6 +531,7 @@ async function refresh() {
       api('/dev/api/usage?hours=24'),
       api('/dev/api/predictions?limit=25'),
     ]);
+    currentMe = me;
     showDash();
 
     const u = me.usage || {};
@@ -303,6 +560,7 @@ async function refresh() {
     const bar = $('#quotabar');
     bar.style.width = `${Math.round(ratio * 100)}%`;
     bar.className = ratio >= 1 ? 'max' : ratio >= 0.8 ? 'hot' : '';
+    bar.parentElement.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
     $('#quotatext').textContent = quota ? `${used} of ${quota} requests used this minute` : `${used} requests this minute · no quota`;
     $('#quotanote').textContent = quota ? (remaining ? `${remaining} left` : 'resets at the next minute') : '';
     $('#quotafoot').textContent = quota
@@ -343,6 +601,8 @@ async function refresh() {
   -H "X-API-Key: $NEBULA_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"features":[0.42,0.55,0.61,0.48],"current_replicas":2}'`;
+
+    await loadModels();
   } catch (e) {
     $('#err').textContent = e.message;
   }
@@ -407,6 +667,7 @@ $('#mint').addEventListener('click', async () => {
       data.daily_cap != null ? `daily cap ${data.daily_cap}` : '',
     ].filter(Boolean).join(' · ');
     $('#mint-result').classList.remove('hidden');
+    if (token) await loadModels();
   } catch (err) {
     $('#err').textContent = err.message;
   }
@@ -418,6 +679,95 @@ $('#copymint').addEventListener('click', async () => {
     $('#copymint').textContent = 'Copied';
     setTimeout(() => { $('#copymint').textContent = 'Copy key'; }, 1500);
   } catch (e) { $('#err').textContent = 'Clipboard unavailable — select the key manually.'; }
+});
+
+$('#model-upload-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('#model-name').value.trim();
+  const fileInput = $('#model-file');
+  const file = fileInput.files && fileInput.files[0];
+  const accuracy = $('#model-accuracy').value.trim();
+  const status = $('#models-status');
+  const btn = $('#model-upload-btn');
+  if (!name) { $('#err').textContent = 'Enter a model name'; return; }
+  if (!file) { $('#err').textContent = 'Choose a model file (.joblib, .pkl, .pickle)'; return; }
+  $('#err').textContent = '';
+  if (status) status.textContent = 'Uploading…';
+  if (btn) btn.disabled = true;
+  try {
+    const fd = new FormData();
+    fd.append('name', name);
+    fd.append('file', file);
+    if (accuracy) fd.append('accuracy', accuracy);
+    const model = await api('/dev/api/models', { method: 'POST', body: fd });
+    e.target.reset();
+    await loadModels();
+    const msg = `Uploaded ${model.name || name}${model.version ? ' v' + model.version : ''} — ${model.status || 'ready'}`;
+    if (status) status.textContent = msg;
+  } catch (err) {
+    $('#err').textContent = err.message;
+    if (status) status.textContent = err.message;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+$('#use-sample').addEventListener('click', async () => {
+  const status = $('#models-status');
+  const btn = $('#use-sample');
+  $('#err').textContent = '';
+  if (status) status.textContent = 'Creating sample model…';
+  if (btn) btn.disabled = true;
+  try {
+    const model = await api('/dev/api/models/demo', { method: 'POST' });
+    await loadModels();
+    if (status) status.textContent = `Sample model ready: ${model.name || 'sample'}${model.version ? ' v' + model.version : ''}`;
+  } catch (err) {
+    $('#err').textContent = err.message;
+    if (status) status.textContent = err.message;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+$('#models-body').addEventListener('click', async e => {
+  const predictBtn = e.target.closest ? e.target.closest('.predict-btn') : null;
+  const trafficBtn = e.target.closest ? e.target.closest('.traffic-btn') : null;
+  if (predictBtn) {
+    const id = predictBtn.dataset.modelId;
+    const inputEl = findModelEl('predict-input', id);
+    let resultEl = findModelEl('predict-result', id);
+    const raw = inputEl ? inputEl.value : '';
+    const features = raw.split(',').map(s => s.trim()).filter(s => s !== '').map(Number);
+    if (!features.length || features.some(v => Number.isNaN(v))) {
+      if (resultEl) resultEl.textContent = 'Enter comma-separated numbers, e.g. 0.42,0.55,0.61,0.48';
+      return;
+    }
+    predictBtn.disabled = true;
+    if (resultEl) resultEl.textContent = 'predicting…';
+    try {
+      const data = await api(`/dev/api/models/${encodeURIComponent(id)}/predict`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ features }),
+      });
+      resultEl = findModelEl('predict-result', id) || resultEl;
+      const conf = data.confidence;
+      const confText = conf == null ? '' : (Number(conf) <= 1 ? ` · ${(Number(conf) * 100).toFixed(1)}%` : ` · ${conf}%`);
+      const latency = data.latency_ms != null ? ` · ${Math.round(data.latency_ms)} ms` : '';
+      if (resultEl) resultEl.textContent = `→ ${data.label}${confText}${latency}`;
+    } catch (err) {
+      resultEl = findModelEl('predict-result', id) || resultEl;
+      if (resultEl) resultEl.textContent = `Error: ${err.message}`;
+      $('#err').textContent = err.message;
+    } finally {
+      predictBtn.disabled = false;
+    }
+    return;
+  }
+  if (trafficBtn) {
+    await startTraffic(trafficBtn.dataset.modelId);
+  }
 });
 
 $('#signout').addEventListener('click', () => signOut());
@@ -433,11 +783,6 @@ $('#copy').addEventListener('click', async () => {
 if (token) refresh();
 setInterval(() => { if (token && !document.hidden) refresh(); }, 15000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && token) refresh(); });
-</script>
-</body>
-</html>
-ument.hidden) refresh(); }, 15000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && (key || token)) refresh(); });
 </script>
 </body>
 </html>

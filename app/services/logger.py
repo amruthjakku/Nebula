@@ -70,6 +70,7 @@ ALTER TABLE model_versions ADD COLUMN IF NOT EXISTS activated_at TIMESTAMPTZ;
 ALTER TABLE predictions ADD COLUMN IF NOT EXISTS actual_label TEXT;
 ALTER TABLE predictions ADD COLUMN IF NOT EXISTS feedback_at TIMESTAMPTZ;
 ALTER TABLE predictions ADD COLUMN IF NOT EXISTS api_key_id INT REFERENCES api_keys(id);
+ALTER TABLE predictions ADD COLUMN IF NOT EXISTS uploaded_model_id INT;
 -- Traffic routing for canary releases: weight 0 means not receiving traffic.
 ALTER TABLE model_versions ADD COLUMN IF NOT EXISTS traffic_weight INT NOT NULL DEFAULT 0;
 -- Artifact backup: the container filesystem is ephemeral, PostgreSQL is not.
@@ -89,6 +90,21 @@ CREATE TABLE IF NOT EXISTS users (
     api_key_id INT REFERENCES api_keys(id),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS uploaded_models (
+    id SERIAL PRIMARY KEY,
+    owner_user_id INT REFERENCES users(id),
+    owner_key_id INT REFERENCES api_keys(id),
+    name TEXT NOT NULL,
+    version TEXT NOT NULL,
+    storage_key TEXT UNIQUE NOT NULL,
+    artifact_path TEXT NOT NULL,
+    feature_count INT NOT NULL,
+    classes_json JSONB,
+    accuracy FLOAT,
+    status TEXT NOT NULL DEFAULT 'ready',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_used_at TIMESTAMPTZ
 );
 CREATE TABLE IF NOT EXISTS retrain_runs (
     id SERIAL PRIMARY KEY,
@@ -114,6 +130,7 @@ class PredictionLogRow:
     latency_ms: float
     cache_hit: bool
     api_key_id: int | None = None
+    uploaded_model_id: int | None = None
 
 
 class PredictionLogger(Protocol):
@@ -156,6 +173,13 @@ class PredictionLogger(Protocol):
     async def get_user(self, username: str) -> dict | None: ...
     async def get_api_key(self, key_id: int) -> dict | None: ...
     async def set_user_api_key(self, user_id: int, api_key_id: int) -> None: ...
+    async def create_uploaded_model(self, record: dict) -> dict: ...
+    async def list_uploaded_models(
+        self, owner_user_id: int | None = None, owner_key_id: int | None = None
+    ) -> list[dict]: ...
+    async def get_uploaded_model(self, model_id: int) -> dict | None: ...
+    async def touch_uploaded_model(self, model_id: int) -> None: ...
+    async def user_by_api_key_id(self, key_id: int) -> dict | None: ...
     async def ping(self) -> bool: ...
     async def close(self) -> None: ...
 
@@ -168,6 +192,20 @@ def _json_value(value):
         except ValueError:
             return None
     return value
+
+
+def _uploaded_dict(row) -> dict:
+    """Convert an uploaded_models row (asyncpg Record or plain dict) to JSON-safe dict."""
+    out = dict(row)
+    if "classes_json" in out:
+        out["classes_json"] = _json_value(out["classes_json"])
+    if "classes" in out and out["classes"] is None:
+        out["classes"] = out.get("classes_json")
+    for field in ("created_at", "last_used_at"):
+        value = out.get(field)
+        if value is not None and hasattr(value, "isoformat"):
+            out[field] = value.isoformat()
+    return out
 
 
 def _as_float_list(value) -> list[float]:
@@ -215,6 +253,8 @@ class NoopLogger:
         self._artifacts: dict[str, tuple[str, bytes, dict]] = {}
         self._retrains: list[dict] = []
         self._key_ids: list[int | None] = []
+        self._uploaded: dict[int, dict] = {}
+        self._next_uploaded_id = 1
 
     async def log(self, row: PredictionLogRow) -> int:
         prediction_id = self._next_id
@@ -356,6 +396,7 @@ class NoopLogger:
                     "actual_label": self._actual.get(pid),
                     "latency_ms": r.latency_ms,
                     "cache_hit": r.cache_hit,
+                    "uploaded_model_id": getattr(r, "uploaded_model_id", None),
                     "created_at": datetime.now(UTC).isoformat(),
                 }
             )
@@ -460,6 +501,60 @@ class NoopLogger:
             if row["id"] == user_id:
                 row["api_key_id"] = api_key_id
 
+    # -- uploaded models ----------------------------------------------------
+    async def create_uploaded_model(self, record: dict) -> dict:
+        model_id = self._next_uploaded_id
+        self._next_uploaded_id += 1
+        classes = record.get("classes_json", record.get("classes"))
+        row = {
+            "id": model_id,
+            "owner_user_id": record.get("owner_user_id"),
+            "owner_key_id": record.get("owner_key_id"),
+            "name": record.get("name"),
+            "version": record.get("version"),
+            "storage_key": record.get("storage_key"),
+            "artifact_path": str(record.get("artifact_path", "")),
+            "feature_count": record.get("feature_count"),
+            "classes_json": list(classes) if classes is not None else None,
+            "classes": list(classes) if classes is not None else None,
+            "accuracy": record.get("accuracy"),
+            "status": record.get("status") or "ready",
+            "created_at": datetime.now(UTC).isoformat(),
+            "last_used_at": None,
+        }
+        self._uploaded[model_id] = row
+        return dict(row)
+
+    async def list_uploaded_models(
+        self, owner_user_id: int | None = None, owner_key_id: int | None = None
+    ) -> list[dict]:
+        out = []
+        for row in self._uploaded.values():
+            if owner_user_id is None and owner_key_id is None:
+                out.append(dict(row))
+            elif (
+                owner_user_id is not None and row.get("owner_user_id") == owner_user_id
+            ) or (
+                owner_key_id is not None and row.get("owner_key_id") == owner_key_id
+            ):
+                out.append(dict(row))
+        return out
+
+    async def get_uploaded_model(self, model_id: int) -> dict | None:
+        row = self._uploaded.get(model_id)
+        return dict(row) if row else None
+
+    async def touch_uploaded_model(self, model_id: int) -> None:
+        row = self._uploaded.get(model_id)
+        if row is not None:
+            row["last_used_at"] = datetime.now(UTC).isoformat()
+
+    async def user_by_api_key_id(self, key_id: int) -> dict | None:
+        for row in self._users.values():
+            if row.get("api_key_id") == key_id and row.get("is_active", True):
+                return dict(row)
+        return None
+
     def _key_rows(self, key_id: int) -> list[tuple[int, PredictionLogRow]]:
         return [
             (pid, row)
@@ -495,6 +590,7 @@ class NoopLogger:
                 "actual_label": self._actual.get(pid),
                 "latency_ms": row.latency_ms,
                 "cache_hit": row.cache_hit,
+                "uploaded_model_id": getattr(row, "uploaded_model_id", None),
                 "created_at": now,
             }
             for pid, row in list(reversed(self._key_rows(key_id)))[:limit]
@@ -755,8 +851,8 @@ class PostgresLogger:
                     """
                     INSERT INTO predictions
                         (model_version_id, input_json, output_json, latency_ms, cache_hit,
-                         api_key_id)
-                    VALUES ($1, $2::jsonb, $3::jsonb, $4, $5, $6)
+                         api_key_id, uploaded_model_id)
+                    VALUES ($1, $2::jsonb, $3::jsonb, $4, $5, $6, $7)
                     RETURNING id
                     """,
                     vid,
@@ -765,6 +861,7 @@ class PostgresLogger:
                     row.latency_ms,
                     row.cache_hit,
                     row.api_key_id,
+                    getattr(row, "uploaded_model_id", None),
                 )
         except Exception:
             logger.warning("PostgreSQL prediction log failed", exc_info=True)
@@ -861,7 +958,8 @@ class PostgresLogger:
             rows = await conn.fetch(
                 """
                 SELECT p.id, mv.version AS model_version, p.input_json, p.output_json,
-                       p.actual_label, p.latency_ms, p.cache_hit, p.created_at
+                       p.actual_label, p.latency_ms, p.cache_hit, p.uploaded_model_id,
+                       p.created_at
                 FROM predictions p JOIN model_versions mv ON mv.id = p.model_version_id
                 ORDER BY p.created_at DESC, p.id DESC LIMIT $1
                 """,
@@ -876,6 +974,7 @@ class PostgresLogger:
                 "actual_label": r["actual_label"],
                 "latency_ms": r["latency_ms"],
                 "cache_hit": r["cache_hit"],
+                "uploaded_model_id": r["uploaded_model_id"],
                 "created_at": r["created_at"].isoformat(),
             }
             for r in rows
@@ -1016,6 +1115,99 @@ class PostgresLogger:
                 "UPDATE users SET api_key_id = $1 WHERE id = $2", api_key_id, user_id
             )
 
+    # -- uploaded models ----------------------------------------------------
+    async def create_uploaded_model(self, record: dict) -> dict:
+        classes = record.get("classes_json", record.get("classes"))
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                INSERT INTO uploaded_models
+                    (owner_user_id, owner_key_id, name, version, storage_key,
+                     artifact_path, feature_count, classes_json, accuracy, status)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10)
+                RETURNING id, owner_user_id, owner_key_id, name, version, storage_key,
+                          artifact_path, feature_count, classes_json, accuracy, status,
+                          created_at, last_used_at
+                """,
+                record.get("owner_user_id"),
+                record.get("owner_key_id"),
+                record.get("name"),
+                record.get("version"),
+                record.get("storage_key"),
+                str(record.get("artifact_path", "")),
+                record.get("feature_count"),
+                json.dumps(classes) if classes is not None else None,
+                record.get("accuracy"),
+                record.get("status") or "ready",
+            )
+        out = _uploaded_dict(row)
+        out["classes"] = out.get("classes_json")
+        return out
+
+    async def list_uploaded_models(
+        self, owner_user_id: int | None = None, owner_key_id: int | None = None
+    ) -> list[dict]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT id, owner_user_id, owner_key_id, name, version, storage_key,
+                       artifact_path, feature_count, classes_json, accuracy, status,
+                       created_at, last_used_at
+                FROM uploaded_models
+                WHERE ($1::int IS NULL AND $2::int IS NULL)
+                   OR ($1::int IS NOT NULL AND owner_user_id = $1)
+                   OR ($2::int IS NOT NULL AND owner_key_id = $2)
+                ORDER BY id DESC
+                """,
+                owner_user_id,
+                owner_key_id,
+            )
+        out = []
+        for r in rows:
+            converted = _uploaded_dict(r)
+            converted["classes"] = converted.get("classes_json")
+            out.append(converted)
+        return out
+
+    async def get_uploaded_model(self, model_id: int) -> dict | None:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT id, owner_user_id, owner_key_id, name, version, storage_key,
+                       artifact_path, feature_count, classes_json, accuracy, status,
+                       created_at, last_used_at
+                FROM uploaded_models WHERE id = $1
+                """,
+                model_id,
+            )
+        if row is None:
+            return None
+        out = _uploaded_dict(row)
+        out["classes"] = out.get("classes_json")
+        return out
+
+    async def touch_uploaded_model(self, model_id: int) -> None:
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE uploaded_models SET last_used_at = now() WHERE id = $1", model_id
+            )
+
+    async def user_by_api_key_id(self, key_id: int) -> dict | None:
+        async with self._pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT id, username, password_hash, role, api_key_id, is_active, created_at
+                FROM users WHERE api_key_id = $1 AND is_active
+                """,
+                key_id,
+            )
+        if row is None:
+            return None
+        out = dict(row)
+        if hasattr(out.get("created_at"), "isoformat"):
+            out["created_at"] = out["created_at"].isoformat()
+        return out
+
     async def usage_by_key(self, key_id: int) -> dict:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
@@ -1051,7 +1243,8 @@ class PostgresLogger:
             rows = await conn.fetch(
                 """
                 SELECT p.id, mv.version AS model_version, p.input_json, p.output_json,
-                       p.actual_label, p.latency_ms, p.cache_hit, p.created_at
+                       p.actual_label, p.latency_ms, p.cache_hit, p.uploaded_model_id,
+                       p.created_at
                 FROM predictions p JOIN model_versions mv ON mv.id = p.model_version_id
                 WHERE p.api_key_id = $1
                 ORDER BY p.created_at DESC, p.id DESC LIMIT $2
@@ -1068,6 +1261,7 @@ class PostgresLogger:
                 "actual_label": r["actual_label"],
                 "latency_ms": r["latency_ms"],
                 "cache_hit": r["cache_hit"],
+                "uploaded_model_id": r["uploaded_model_id"],
                 "created_at": r["created_at"].isoformat(),
             }
             for r in rows

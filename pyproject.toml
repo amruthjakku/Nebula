@@ -18,6 +18,7 @@ dependencies = [
     "redis>=5.0",
     "asyncpg>=0.29",
     "prometheus-client>=0.20",
+    "python-multipart>=0.0.9",
 ]
 
 [project.optional-dependencies]

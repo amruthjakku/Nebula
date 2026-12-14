@@ -5,133 +5,253 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nebula Admin</title>
 <style>
-  :root { --bg:#0f172a; --panel:#1e293b; --line:#334155; --text:#e2e8f0; --muted:#94a3b8;
-          --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --blue:#38bdf8; }
-  * { box-sizing: border-box; }
-  body { margin:0; font-family: system-ui, Segoe UI, sans-serif; background:var(--bg); color:var(--text); }
-  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between;
-           padding:14px 20px; background:var(--panel); border-bottom:1px solid var(--line); }
-  h1 { font-size:20px; margin:0; } h1 span { color:var(--blue); }
+  :root {
+    --bg:#0f172a; --panel:#1e293b; --panel-alpha:rgba(30,41,59,.92);
+    --line:#3b4c63; --text:#e2e8f0; --muted:#b6c4d8;
+    --green:#22c55e; --amber:#f59e0b; --red:#ef4444; --blue:#38bdf8;
+    --blue-strong:#2563eb; --blue-strong-hover:#1d4ed8;
+    --radius:14px; --radius-sm:8px;
+    --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:20px; --space-6:24px;
+    --shadow:0 10px 24px rgba(2,6,23,.38), 0 2px 6px rgba(2,6,23,.24);
+    --shadow-sm:0 4px 12px rgba(2,6,23,.28);
+  }
+  * { box-sizing:border-box; }
+  html { color-scheme:dark; }
+  body { margin:0; font-family:system-ui, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); line-height:1.45; }
+  ::selection { background:rgba(56,189,248,.35); }
+
+  /* Header: sticky, blurred, wraps on narrow screens */
+  header {
+    display:flex; flex-wrap:wrap; gap:var(--space-3) var(--space-5); align-items:center; justify-content:space-between;
+    padding:var(--space-3) var(--space-5);
+    background:var(--panel-alpha); border-bottom:1px solid var(--line);
+    position:sticky; top:0; z-index:50;
+    -webkit-backdrop-filter:blur(12px) saturate(1.2); backdrop-filter:blur(12px) saturate(1.2);
+    box-shadow:var(--shadow-sm);
+  }
+  h1 { font-size:20px; line-height:1.2; margin:0; letter-spacing:-.01em; }
+  h1 span { color:var(--blue); }
   .sub { color:var(--muted); font-size:12px; }
-  main { padding:20px; display:grid; gap:16px; max-width:1280px; margin:0 auto; }
-  .cards { display:grid; grid-template-columns: repeat(auto-fit,minmax(170px,1fr)); gap:12px; }
-  .card, .panel { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
-  .card .k { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
-  .card .v { font-size:24px; font-weight:700; margin-top:4px; }
-  .panel h2 { margin:0 0 10px; font-size:15px; }
-  table { width:100%; border-collapse:collapse; font-size:13px; }
-  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); }
-  th { color:var(--muted); font-weight:600; }
-  button { background:#2563eb; color:#fff; border:0; border-radius:6px; padding:6px 12px; cursor:pointer; font-size:13px; }
-  button:hover { background:#1d4ed8; } button.secondary { background:#334155; }
-  button:disabled { opacity:.45; cursor:default; }
-  input { background:#0f172a; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px 10px; }
-  .badge { padding:2px 8px; border-radius:999px; font-size:11px; background:#334155; }
+  .header-title { min-width:min(100%,260px); }
+  .header-actions { display:flex; gap:var(--space-2) var(--space-3); flex-wrap:wrap; align-items:center; justify-content:flex-end; }
+  .header-actions nav { display:flex; gap:var(--space-1); flex-wrap:wrap; align-items:center; }
+  .auth-group { display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center; }
+  .hint { color:var(--muted); font-size:12px; flex-basis:100%; text-align:right; }
+  .hint b { color:var(--text); font-weight:600; }
+
+  /* Auth state pill */
+  .auth-pill {
+    display:inline-flex; align-items:center; gap:6px;
+    padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600; line-height:1.3;
+    border:1px solid var(--line); background:#334155; color:var(--text); white-space:nowrap;
+  }
+  .auth-pill::before { content:""; width:8px; height:8px; border-radius:50%; background:currentColor; flex:none; }
+  .auth-pill.is-signed-out { background:#451a03; border-color:#92400e; color:#fcd34d; }
+  .auth-pill.is-signed-in { background:#14532d; border-color:#166534; color:#86efac; }
+
+  main { padding:var(--space-5); display:grid; gap:var(--space-4); max-width:1280px; margin:0 auto; width:100%; }
+
+  /* Error banner (only occupies space when populated) */
+  #err { color:#fecaca; font-size:13px; }
+  #err:empty { display:none; }
+  #err:not(:empty) {
+    background:rgba(239,68,68,.14); border:1px solid rgba(239,68,68,.45); border-radius:var(--radius-sm);
+    padding:var(--space-3) var(--space-4); box-shadow:var(--shadow-sm);
+  }
+
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:var(--space-3); }
+  .card, .panel {
+    background:var(--panel); border:1px solid var(--line); border-radius:var(--radius);
+    padding:var(--space-4); box-shadow:var(--shadow);
+  }
+  .card { transition:border-color .15s ease, transform .15s ease; }
+  .card:hover { border-color:#4b617e; }
+  .card .k { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em; font-weight:600; }
+  .card .v { font-size:24px; font-weight:700; margin-top:var(--space-1); overflow-wrap:anywhere; }
+  .panel h2 { margin:0 0 var(--space-3); font-size:15px; line-height:1.3; letter-spacing:-.005em; }
+  .panel h2 .sub { font-weight:400; margin-left:var(--space-2); }
+  .panel section, .panel > .row + .row { margin-top:var(--space-3); }
+
+  /* Tables: horizontally scrollable on small screens */
+  .table-wrap { overflow-x:auto; -webkit-overflow-scrolling:touch; border-radius:var(--radius-sm); }
+  table { width:100%; border-collapse:collapse; font-size:13px; min-width:520px; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  thead th { color:var(--muted); font-weight:600; background:rgba(15,23,42,.45); }
+  tbody tr { transition:background .12s ease; }
+  tbody tr:hover { background:rgba(56,189,248,.06); }
+  tbody tr:last-child td { border-bottom:0; }
+  td.empty-state { color:var(--muted); text-align:center; padding:var(--space-5) var(--space-3); }
+
+  button {
+    background:var(--blue-strong); color:#fff; border:1px solid transparent; border-radius:var(--radius-sm);
+    padding:7px 14px; min-height:34px; cursor:pointer; font-size:13px; font-weight:600; font-family:inherit;
+    transition:background .15s ease, border-color .15s ease, opacity .15s ease;
+  }
+  button:hover { background:var(--blue-strong-hover); }
+  button.secondary { background:#334155; border-color:var(--line); }
+  button.secondary:hover { background:#3f546e; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button:disabled:hover { background:var(--blue-strong); }
+  button.secondary:disabled:hover { background:#334155; }
+
+  input {
+    background:#0f172a; color:var(--text); border:1px solid var(--line); border-radius:var(--radius-sm);
+    padding:7px 10px; min-height:34px; font-size:13px; font-family:inherit; max-width:100%;
+    transition:border-color .15s ease, box-shadow .15s ease;
+  }
+  input:hover { border-color:#4b617e; }
+  input::placeholder { color:#8fa3bb; opacity:1; }
+  code { background:#0f172a; border:1px solid var(--line); border-radius:6px; padding:2px 6px; font-size:12px; overflow-wrap:anywhere; }
+
+  a.nav {
+    color:var(--blue); font-size:13px; text-decoration:none; padding:6px 10px; border-radius:var(--radius-sm);
+    transition:background .15s ease;
+  }
+  a.nav:hover { background:rgba(56,189,248,.12); text-decoration:underline; }
+
+  :focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+  button:focus-visible, input:focus-visible, a:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+  input:focus { border-color:var(--blue); box-shadow:0 0 0 3px rgba(56,189,248,.18); outline:none; }
+
+  .badge { display:inline-flex; align-items:center; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; background:#334155; color:var(--text); white-space:nowrap; }
   .badge.on { background:#14532d; color:#86efac; } .badge.warn { background:#451a03; color:#fcd34d; }
-  #err { color:#fca5a5; font-size:13px; min-height:18px; }
-  pre { font-size:11px; color:var(--muted); overflow:auto; max-height:220px; margin:0; }
-  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-  a.nav { color:var(--blue); font-size:13px; text-decoration:none; }
-  a.nav:hover { text-decoration:underline; }
-  .charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; }
-  .chart { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; }
-  .chart .k { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
+  pre {
+    font-size:11px; line-height:1.5; color:var(--muted); overflow:auto; max-height:220px; margin:0;
+    background:#0f172a; border:1px solid var(--line); border-radius:var(--radius-sm); padding:var(--space-3);
+  }
+  .row { display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center; }
+  .charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:var(--space-3); }
+  .chart { background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); padding:var(--space-3); box-shadow:var(--shadow-sm); }
+  .chart .k { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em; font-weight:600; }
   .chart .v { font-size:18px; font-weight:700; margin:2px 0 6px; }
   .chart svg { width:100%; height:56px; display:block; }
   .chart path.line { fill:none; stroke-width:2; vector-effect:non-scaling-stroke; }
+
+  .visually-hidden { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
+
+  @media (max-width:640px) {
+    header { padding:var(--space-3); }
+    main { padding:var(--space-3); gap:var(--space-3); }
+    h1 { font-size:18px; }
+    .header-actions { justify-content:flex-start; width:100%; }
+    .hint { text-align:left; }
+    .charts { grid-template-columns:1fr; }
+    .cards { grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); }
+    .card, .panel { padding:var(--space-3); }
+    /* Keep forms usable full-width on phones */
+    form.row input { flex:1 1 140px; }
+  }
 </style>
 </head>
 <body>
 <header>
-  <div>
+  <div class="header-title">
     <h1>Nebula <span>Admin</span></h1>
     <div class="sub" id="envline">manage &amp; monitor models, cache, predictions, metrics</div>
   </div>
-  <div class="row">
-    <a class="nav" href="https://nebula-grafana.onrender.com/d/nebula" target="_blank" rel="noreferrer">Grafana</a>
-    <a class="nav" href="/dev">Developer view</a>
-    <a class="nav" href="/docs" target="_blank" rel="noreferrer">API docs</a>
-    <a class="nav" href="/health" target="_blank" rel="noreferrer">Health</a>
-    <span class="sub" title="Username is admin. Password is the server ACTIVATE_API_KEY unless ADMIN_PASSWORD is set on the server.">username: <b>admin</b></span>
-    <input id="apikey" type="password" placeholder="Admin password" size="20" title="Admin password (the server ACTIVATE_API_KEY by default)">
-    <button id="signin" class="secondary">Sign in</button>
-    <span class="sub" id="authstate"></span>
-    <button id="refresh">Refresh</button>
-    <button id="flush" class="secondary">Flush cache</button>
+  <div class="header-actions">
+    <nav aria-label="Primary">
+      <a class="nav" href="https://nebula-grafana.onrender.com/d/nebula" target="_blank" rel="noreferrer">Grafana</a>
+      <a class="nav" href="/dev">Developer view</a>
+      <a class="nav" href="/docs" target="_blank" rel="noreferrer">API docs</a>
+      <a class="nav" href="/health" target="_blank" rel="noreferrer">Health</a>
+    </nav>
+    <div class="auth-group">
+      <label class="visually-hidden" for="apikey">Admin password</label>
+      <input id="apikey" type="password" placeholder="Admin password" size="20" autocomplete="current-password"
+             aria-label="Admin password" title="Admin password (the server ACTIVATE_API_KEY by default)">
+      <button type="button" id="signin" class="secondary">Sign in</button>
+      <span class="auth-pill is-signed-out" id="authstate">sign-in required</span>
+      <span class="hint" title="Username is admin. Password is the server ACTIVATE_API_KEY unless ADMIN_PASSWORD is set on the server.">username: <b>admin</b> · password: server ACTIVATE_API_KEY</span>
+    </div>
+    <button type="button" id="refresh">Refresh</button>
+    <button type="button" id="flush" class="secondary">Flush cache</button>
   </div>
 </header>
 <main>
-  <div id="err"></div>
-  <section class="cards" id="cards"></section>
+  <div id="err" role="alert" aria-live="assertive"></div>
+  <section class="cards" id="cards" aria-label="Overview metrics"></section>
 
-  <section class="panel">
+  <section class="panel" aria-label="Live activity">
     <h2>Live activity <span class="sub">last 5 minutes</span></h2>
     <div class="charts">
       <div class="chart"><div class="k">Requests / sec</div><div class="v" id="v-rps">—</div>
-        <svg id="chart-rps" viewBox="0 0 240 56"><path class="line" style="stroke:var(--blue)"/></svg></div>
+        <svg id="chart-rps" viewBox="0 0 240 56" aria-hidden="true" focusable="false"><path class="line" style="stroke:var(--blue)"/></svg></div>
       <div class="chart"><div class="k">Cache hit ratio</div><div class="v" id="v-ratio">—</div>
-        <svg id="chart-ratio" viewBox="0 0 240 56"><path class="line" style="stroke:var(--green)"/></svg></div>
+        <svg id="chart-ratio" viewBox="0 0 240 56" aria-hidden="true" focusable="false"><path class="line" style="stroke:var(--green)"/></svg></div>
       <div class="chart"><div class="k">Avg latency</div><div class="v" id="v-latency">—</div>
-        <svg id="chart-latency" viewBox="0 0 240 56"><path class="line" style="stroke:var(--amber)"/></svg></div>
+        <svg id="chart-latency" viewBox="0 0 240 56" aria-hidden="true" focusable="false"><path class="line" style="stroke:var(--amber)"/></svg></div>
       <div class="chart"><div class="k">Predictions logged</div><div class="v" id="v-logged">—</div>
-        <svg id="chart-logged" viewBox="0 0 240 56"><path class="line" style="stroke:var(--blue)"/></svg></div>
+        <svg id="chart-logged" viewBox="0 0 240 56" aria-hidden="true" focusable="false"><path class="line" style="stroke:var(--blue)"/></svg></div>
     </div>
   </section>
 
-  <section class="panel">
+  <section class="panel" aria-label="Model quality and lineage">
     <h2>Model quality &amp; lineage</h2>
     <div class="row" id="quality" style="gap:12px"></div>
     <div class="sub" id="lineage" style="margin-top:8px"></div>
     <form id="feedback" class="row" style="margin-top:10px">
-      <input id="fb-id" type="number" min="1" placeholder="prediction id" style="width:140px">
-      <input id="fb-label" placeholder="actual label" size="18">
+      <label class="visually-hidden" for="fb-id">Prediction ID</label>
+      <input id="fb-id" type="number" min="1" placeholder="prediction id" style="width:140px" aria-label="Prediction ID">
+      <label class="visually-hidden" for="fb-label">Actual label</label>
+      <input id="fb-label" placeholder="actual label" size="18" aria-label="Actual label">
       <button type="submit">Submit feedback</button>
     </form>
   </section>
 
-  <section class="panel">
+  <section class="panel" aria-label="Operations">
     <h2>Operations</h2>
     <div class="row">
-      <button id="retrain">Retrain from feedback</button>
-      <button id="backup" class="secondary">Back up artifacts</button>
-      <button id="clearlog" class="secondary">Clear prediction log</button>
-      <span class="sub" id="opsmsg"></span>
+      <button type="button" id="retrain">Retrain from feedback</button>
+      <button type="button" id="backup" class="secondary">Back up artifacts</button>
+      <button type="button" id="clearlog" class="secondary">Clear prediction log</button>
+      <span class="sub" id="opsmsg" role="status" aria-live="polite"></span>
     </div>
     <div class="row" style="margin-top:10px">
-      <input id="canary-version" placeholder="version (e.g. v3)" size="14">
-      <input id="canary-weight" type="number" value="10" min="1" max="100" style="width:90px">
-      <button id="canary-start" class="secondary">Start canary</button>
-      <button id="canary-stop" class="secondary">Stop canary</button>
+      <label class="visually-hidden" for="canary-version">Canary version</label>
+      <input id="canary-version" placeholder="version (e.g. v3)" size="14" aria-label="Canary version">
+      <label class="visually-hidden" for="canary-weight">Canary weight percent</label>
+      <input id="canary-weight" type="number" value="10" min="1" max="100" style="width:90px" aria-label="Canary weight percent" title="Canary weight (%)">
+      <button type="button" id="canary-start" class="secondary">Start canary</button>
+      <button type="button" id="canary-stop" class="secondary">Stop canary</button>
       <span class="sub" id="routing"></span>
     </div>
     <div class="sub" id="retrain-history" style="margin-top:8px"></div>
   </section>
 
-  <section class="panel">
+  <section class="panel" aria-label="Model versions">
     <h2>Model versions</h2>
-    <table><thead><tr><th>Version</th><th>Status</th><th>Accuracy</th><th>Artifact</th><th>Action</th></tr></thead>
-    <tbody id="versions"></tbody></table>
+    <div class="table-wrap">
+      <table><thead><tr><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Accuracy</th><th scope="col">Artifact</th><th scope="col">Action</th></tr></thead>
+      <tbody id="versions"><tr><td class="empty-state" colspan="5">Loading model versions…</td></tr></tbody></table>
+    </div>
   </section>
 
-  <section class="panel">
+  <section class="panel" aria-label="Recent predictions">
     <h2>Recent predictions</h2>
-    <table><thead><tr><th>Model</th><th>Input</th><th>Output</th><th>Latency ms</th><th>Cache</th></tr></thead>
-    <tbody id="preds"></tbody></table>
+    <div class="table-wrap">
+      <table><thead><tr><th scope="col">Model</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col">Latency ms</th><th scope="col">Cache</th></tr></thead>
+      <tbody id="preds"><tr><td class="empty-state" colspan="5">Loading predictions…</td></tr></tbody></table>
+    </div>
   </section>
 
-  <section class="panel">
+  <section class="panel" aria-label="API keys">
     <h2>API keys</h2>
     <form id="keyform" class="row">
-      <input id="key-name" placeholder="name (e.g. team-a)" size="20">
-      <input id="key-quota" type="number" value="60" min="0" title="requests/min" style="width:110px">
+      <label class="visually-hidden" for="key-name">Key name</label>
+      <input id="key-name" placeholder="name (e.g. team-a)" size="20" aria-label="Key name">
+      <label class="visually-hidden" for="key-quota">Quota per minute</label>
+      <input id="key-quota" type="number" value="60" min="0" title="requests/min" style="width:110px" aria-label="Quota per minute (requests/min)">
       <button type="submit">Create key</button>
     </form>
-    <div id="newkey" class="sub" style="margin:8px 0"></div>
-    <table><thead><tr><th>ID</th><th>Name</th><th>Quota/min</th><th>Status</th><th>Predictions</th><th>Last used</th><th></th></tr></thead>
-    <tbody id="keys"></tbody></table>
+    <div id="newkey" class="sub" style="margin:8px 0" role="status" aria-live="polite"></div>
+    <div class="table-wrap">
+      <table><thead><tr><th scope="col">ID</th><th scope="col">Name</th><th scope="col">Quota/min</th><th scope="col">Status</th><th scope="col">Predictions</th><th scope="col">Last used</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
+      <tbody id="keys"><tr><td class="empty-state" colspan="7">Loading API keys…</td></tr></tbody></table>
+    </div>
   </section>
 
-  <section class="panel">
+  <section class="panel" aria-label="Raw metrics snapshot">
     <h2>Raw metrics snapshot</h2>
     <pre id="rawmetrics">loading…</pre>
   </section>
@@ -224,7 +344,7 @@ async function refresh() {
       <td>${v.is_active ? '<span class="badge on">active</span>' : '<span class="badge">inactive</span>'}</td>
       <td>${v.accuracy != null ? esc(v.accuracy.toFixed(3)) : '—'}</td>
       <td style="color:var(--muted)">${esc(v.artifact_path)}</td>
-      <td><button ${v.is_active ? 'disabled' : ''} onclick="activate('${esc(v.version)}')">${v.is_active ? 'Active' : 'Activate'}</button></td></tr>`).join('')
+      <td><button type="button" ${v.is_active ? 'disabled' : ''} onclick="activate('${esc(v.version)}')">${v.is_active ? 'Active' : 'Activate'}</button></td></tr>`).join('')
       || '<tr><td colspan="5">No model artifacts. Run: python model/train.py</td></tr>';
 
     $('#rawmetrics').textContent = JSON.stringify(m, null, 2);
@@ -265,7 +385,7 @@ async function loadKeys() {
       <td>${k.is_active ? '<span class="badge on">active</span>' : '<span class="badge">revoked</span>'}</td>
       <td>${k.predictions ?? 0} <span class="sub">(${k.predictions_24h ?? 0}/24h)</span></td>
       <td>${esc(k.last_used_at || '—')}</td>
-      <td>${k.is_active ? `<button class="secondary" onclick="revokeKey(${k.id})">Revoke</button>` : ''}</td></tr>`).join('')
+      <td>${k.is_active ? `<button type="button" class="secondary" onclick="revokeKey(${k.id})">Revoke</button>` : ''}</td></tr>`).join('')
       || '<tr><td colspan="7">No keys yet — predictions are open.</td></tr>';
   } catch (e) { $('#keys').innerHTML = `<tr><td colspan="7">${esc(e.message)}</td></tr>`; }
 }
@@ -304,6 +424,9 @@ $('#signin').addEventListener('click', async () => {
     if (!res.ok) throw new Error('Invalid admin password — use the server ACTIVATE_API_KEY (username: admin)');
     $('#apikey').value = '';
     $('#authstate').textContent = 'signed in';
+    const authState = $('#authstate');
+    authState.classList.remove('is-signed-out');
+    authState.classList.add('is-signed-in');
     refresh(); loadKeys();
   } catch (e) { $('#err').textContent = e.message; }
 });

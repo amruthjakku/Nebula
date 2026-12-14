@@ -46,6 +46,23 @@ PREDICTED_CPU = Gauge("nebula_predicted_cpu", "Last forecast CPU utilization (0-
 CANARY_REQUESTS = Counter(
     "nebula_canary_requests_total", "Predictions served by a canary version"
 )
+# Per-tenant uploaded models (portal/Grafana filtering by tenant + model).
+MODEL_REQUESTS = Counter(
+    "nebula_model_requests_total",
+    "Uploaded-model prediction requests",
+    ["tenant", "model", "version"],
+)
+MODEL_DURATION = Histogram(
+    "nebula_model_request_duration_seconds",
+    "Uploaded-model prediction latency",
+    ["tenant", "model", "version"],
+    buckets=(0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
+)
+MODEL_CACHE = Counter(
+    "nebula_model_cache_total",
+    "Uploaded-model cache outcomes",
+    ["tenant", "model", "version", "result"],
+)
 
 
 def _refresh_hit_ratio() -> None:
@@ -70,6 +87,15 @@ def observe_prediction(
 
 def observe_canary() -> None:
     CANARY_REQUESTS.inc()
+
+
+def observe_model_prediction(
+    tenant: str, model: str, version: str, latency_seconds: float, cache_hit: bool
+) -> None:
+    labels = {"tenant": tenant, "model": model, "version": version}
+    MODEL_REQUESTS.labels(**labels).inc()
+    MODEL_DURATION.labels(**labels).observe(latency_seconds)
+    MODEL_CACHE.labels(**labels, result="hit" if cache_hit else "miss").inc()
 
 
 def observe_confidence(confidence: float) -> None:

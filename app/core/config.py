@@ -83,6 +83,14 @@ class Settings(BaseSettings):
     def signing_secret(self) -> str:
         return self.auth_secret or self.activate_api_key
 
+    # Developer-uploaded models (portal at /) and Grafana deep links.
+    upload_max_bytes: int = 5_000_000
+    demo_model_path: str = "model/samples/tiny_cpu_model.joblib"
+    grafana_public_url: str = "http://localhost:3000/d/nebula"
+    traffic_max_requests: int = 600
+    traffic_max_duration_seconds: int = 120
+    traffic_max_rps: int = 20
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -2,68 +2,183 @@
   "uid": "nebula",
   "title": "Nebula — MLOps Platform",
   "schemaVersion": 39,
-  "version": 3,
+  "version": 4,
   "refresh": "10s",
   "time": { "from": "now-1h", "to": "now" },
+  "__inputs": [
+    {"name": "DS_PROMETHEUS", "label": "Prometheus", "description": "Prometheus datasource (matches the provisioned default in grafana/provisioning/datasources/prometheus.yml)", "type": "datasource", "pluginId": "prometheus", "pluginName": "Prometheus"}
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "tenant", "label": "Tenant", "type": "query",
+        "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+        "definition": "label_values(nebula_model_requests_total, tenant)",
+        "query": "label_values(nebula_model_requests_total, tenant)",
+        "regex": "", "includeAll": true, "multi": true, "hide": 0, "refresh": 2, "sort": 1,
+        "current": {"selected": true, "text": ["All"], "value": ["$__all"]},
+        "options": []
+      },
+      {
+        "name": "model", "label": "Model", "type": "query",
+        "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+        "definition": "label_values(nebula_model_requests_total{tenant=~\"$tenant\"}, model)",
+        "query": "label_values(nebula_model_requests_total{tenant=~\"$tenant\"}, model)",
+        "regex": "", "includeAll": true, "multi": true, "hide": 0, "refresh": 2, "sort": 1,
+        "current": {"selected": true, "text": ["All"], "value": ["$__all"]},
+        "options": []
+      }
+    ]
+  },
   "panels": [
     {
-      "id": 1, "title": "Request rate (RPS)", "type": "timeseries", "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
-      "targets": [{"expr": "sum(rate(nebula_requests_total[1m]))", "legendFormat": "rps"}]
+      "id": 15, "title": "How to demo", "type": "text", "gridPos": {"x": 0, "y": 0, "w": 24, "h": 5},
+      "description": "30-second guided demo: portal upload → simulated traffic → this dashboard.",
+      "options": {
+        "mode": "markdown",
+        "content": "## How to demo (30 seconds)\n\n1. **Upload a model in the portal** — open `/dev`, sign in (or self-register), mint an API key, then upload a model file or click *Use sample model* (`tiny-cpu-demo`).\n2. **Predict once** with the portal's Predict button (features `0.42, 0.55, 0.61, 0.48`) so the model appears under the filters above.\n3. **Simulate traffic** — click *Simulate traffic* on that model (or `POST /dev/api/models/{id}/traffic`).\n4. **Watch the burst:** *Request rate* and *Uploaded-model request rate* spike, *Latency p50/p95/p99* should stay flat, cache hits climb on repeated inputs, and *Predicted CPU / Scaling recommendations* react.\n\n**Scaling note:** on **Render**, `forecast.recommended_replicas` / `scale_up|hold|scale_down` is *advisory only* (one instance, no autoscaler). On **kind/Kubernetes**, the Helm HPA is the *real* autoscaler and actually adds pods under the same load.\n\nFilter everything below with **Tenant / Model** above, or use the *View in Grafana* link on a model row in `/dev`."
+      }
     },
     {
-      "id": 2, "title": "Latency p50 / p95 / p99", "type": "timeseries", "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "id": 1, "title": "Request rate", "type": "timeseries", "gridPos": {"x": 0, "y": 5, "w": 12, "h": 8},
+      "description": "Demo check: during a traffic burst this should jump within ~1 min. Flat = simulate-traffic never reached /predict, or Prometheus has not scraped yet.",
+      "targets": [{"expr": "sum(rate(nebula_requests_total[1m]))", "legendFormat": "all endpoints"}],
+      "fieldConfig": {"defaults": {"unit": "reqps", "custom": {"drawStyle": "line", "fillOpacity": 10}}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
+    },
+    {
+      "id": 2, "title": "Latency p50 / p95 / p99", "type": "timeseries", "gridPos": {"x": 12, "y": 5, "w": 12, "h": 8},
+      "description": "Watch p95 vs p50 during the burst: a widening gap means queuing/contention. Yellow ≥100 ms, red ≥500 ms.",
       "targets": [
         {"expr": "histogram_quantile(0.50, sum(rate(nebula_request_duration_seconds_bucket[1m])) by (le))", "legendFormat": "p50"},
         {"expr": "histogram_quantile(0.95, sum(rate(nebula_request_duration_seconds_bucket[1m])) by (le))", "legendFormat": "p95"},
         {"expr": "histogram_quantile(0.99, sum(rate(nebula_request_duration_seconds_bucket[1m])) by (le))", "legendFormat": "p99"}
-      ]
+      ],
+      "fieldConfig": {"defaults": {"unit": "s", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "yellow", "value": 0.1}, {"color": "red", "value": 0.5}]}}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
     },
     {
-      "id": 3, "title": "Model accuracy (ground truth)", "type": "timeseries", "gridPos": {"x": 0, "y": 8, "w": 8, "h": 8},
+      "id": 3, "title": "Model accuracy (ground truth)", "type": "timeseries", "gridPos": {"x": 0, "y": 13, "w": 8, "h": 8},
+      "description": "Live accuracy from /feedback labels. Flat at 0 until labelled feedback arrives. Red below the 0.85 quality threshold.",
       "targets": [{"expr": "nebula_model_accuracy", "legendFormat": "accuracy"}],
-      "fieldConfig": {"defaults": {"min": 0, "max": 1}, "overrides": []}
+      "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1, "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "green", "value": 0.85}]}}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
     },
     {
-      "id": 4, "title": "Feature drift (baseline std)", "type": "timeseries", "gridPos": {"x": 8, "y": 8, "w": 8, "h": 8},
-      "targets": [{"expr": "nebula_feature_drift_score", "legendFormat": "drift"}]
+      "id": 4, "title": "Feature drift (baseline std)", "type": "timeseries", "gridPos": {"x": 8, "y": 13, "w": 8, "h": 8},
+      "description": "Mean feature z-shift vs training baseline. Red above the 3.0 drift threshold (nebula_alert_drift_high).",
+      "targets": [{"expr": "nebula_feature_drift_score", "legendFormat": "drift"}],
+      "fieldConfig": {"defaults": {"unit": "short", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "yellow", "value": 1}, {"color": "red", "value": 3}]}}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
     },
     {
-      "id": 5, "title": "Quality alerts", "type": "stat", "gridPos": {"x": 16, "y": 8, "w": 8, "h": 8},
+      "id": 5, "title": "Quality alerts", "type": "stat", "gridPos": {"x": 16, "y": 13, "w": 8, "h": 8},
+      "description": "1 (red) = alert firing. During a clean demo both stay 0/green; a red cell means accuracy <0.85 or drift >3.0.",
       "targets": [
         {"expr": "nebula_alert_accuracy_low", "legendFormat": "accuracy low"},
         {"expr": "nebula_alert_drift_high", "legendFormat": "drift high"}
       ],
-      "fieldConfig": {"defaults": {"thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}]}}, "overrides": []}
+      "fieldConfig": {"defaults": {"unit": "short", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}]}}, "overrides": []},
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}}
     },
     {
-      "id": 6, "title": "Predictions by model version", "type": "timeseries", "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8},
-      "targets": [{"expr": "sum(rate(nebula_predictions_by_version_total[1m])) by (model_version)", "legendFormat": "{{model_version}}"}]
+      "id": 6, "title": "Predictions by model version", "type": "timeseries", "gridPos": {"x": 0, "y": 21, "w": 8, "h": 8},
+      "description": "Built-in model traffic per version. During a canary, a second line appears — watch its share vs the active version.",
+      "targets": [{"expr": "sum(rate(nebula_predictions_by_version_total[1m])) by (model_version)", "legendFormat": "{{model_version}}"}],
+      "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
     },
     {
-      "id": 7, "title": "Cache hits vs misses", "type": "timeseries", "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8},
+      "id": 7, "title": "Cache hits vs misses", "type": "timeseries", "gridPos": {"x": 8, "y": 21, "w": 8, "h": 8},
+      "description": "Built-in model cache. Repeated identical features flip lines from misses (compute) to hits (Redis) — good demo moment.",
       "targets": [
         {"expr": "rate(nebula_cache_hits_total[1m])", "legendFormat": "hits/s"},
         {"expr": "rate(nebula_cache_misses_total[1m])", "legendFormat": "misses/s"}
-      ]
+      ],
+      "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
     },
     {
-      "id": 8, "title": "Feedback rate (labels/s)", "type": "timeseries", "gridPos": {"x": 0, "y": 24, "w": 8, "h": 8},
-      "targets": [{"expr": "rate(nebula_feedback_total[5m])", "legendFormat": "labels/s"}]
+      "id": 16, "title": "Cache hit ratio (built-in model)", "type": "timeseries", "gridPos": {"x": 16, "y": 21, "w": 8, "h": 8},
+      "description": "nebula_cache_hit_ratio gauge: hits / total lookups. Yellow <0.8, red <0.5. Rises as simulated traffic repeats inputs.",
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "targets": [{"expr": "nebula_cache_hit_ratio", "legendFormat": "hit ratio"}],
+      "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1, "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": null}, {"color": "yellow", "value": 0.5}, {"color": "green", "value": 0.8}]}}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
     },
     {
-      "id": 9, "title": "Confidence distribution", "type": "timeseries", "gridPos": {"x": 8, "y": 24, "w": 8, "h": 8},
-      "targets": [{"expr": "rate(nebula_prediction_confidence_bucket[5m])", "legendFormat": "{{le}}"}]
+      "id": 8, "title": "Feedback rate (labels/s)", "type": "timeseries", "gridPos": {"x": 0, "y": 29, "w": 8, "h": 8},
+      "description": "Ground-truth labels arriving via POST /feedback. No labels → accuracy/drift stay at their last values.",
+      "targets": [{"expr": "rate(nebula_feedback_total[5m])", "legendFormat": "labels/s"}],
+      "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
     },
     {
-      "id": 10, "title": "Process CPU / memory (RSS)", "type": "timeseries", "gridPos": {"x": 16, "y": 24, "w": 8, "h": 8},
+      "id": 9, "title": "Confidence distribution", "type": "timeseries", "gridPos": {"x": 8, "y": 29, "w": 8, "h": 8},
+      "description": "Prediction confidence buckets. Mass moving to low buckets during a burst = the model is guessing on shifted inputs.",
+      "targets": [{"expr": "rate(nebula_prediction_confidence_bucket[5m])", "legendFormat": "confidence ≤ {{le}}"}],
+      "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []},
+      "options": {"legend": {"displayMode": "table", "placement": "bottom"}}
+    },
+    {
+      "id": 10, "title": "Process CPU / memory (RSS)", "type": "timeseries", "gridPos": {"x": 16, "y": 29, "w": 8, "h": 8},
+      "description": "Two scales on one axis — read the legend: CPU is cores used, memory is MB. On kind this tracks pod load under the HPA; on Render it is the single instance.",
       "targets": [
         {"expr": "rate(process_cpu_seconds_total[1m])", "legendFormat": "cpu cores"},
         {"expr": "process_resident_memory_bytes / 1024 / 1024", "legendFormat": "mem MB"}
-      ]
+      ],
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
     },
     {
-      "id": 11, "title": "Requests by endpoint", "type": "timeseries", "gridPos": {"x": 0, "y": 32, "w": 12, "h": 8},
-      "targets": [{"expr": "sum(rate(nebula_requests_total[1m])) by (endpoint)", "legendFormat": "{{endpoint}}"}]
+      "id": 11, "title": "Requests by endpoint", "type": "timeseries", "gridPos": {"x": 0, "y": 37, "w": 12, "h": 8},
+      "description": "Split of /predict vs other endpoints. During simulate-traffic, /predict should dominate; anything else spiking is worth a look.",
+      "targets": [{"expr": "sum(rate(nebula_requests_total[1m])) by (endpoint)", "legendFormat": "{{endpoint}}"}],
+      "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
+    },
+    {
+      "id": 12, "title": "Uploaded-model request rate by model", "type": "timeseries", "gridPos": {"x": 12, "y": 37, "w": 12, "h": 8},
+      "description": "The demo row: after portal simulate-traffic, your tenant/model line should spike here first. Empty = no uploaded-model predictions yet (use Tenant/Model filters above).",
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "targets": [{"expr": "sum(rate(nebula_model_requests_total{tenant=~\"$tenant\", model=~\"$model\"}[1m])) by (tenant, model, version)", "legendFormat": "{{tenant}} / {{model}} / {{version}}"}],
+      "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
+    },
+    {
+      "id": 13, "title": "Uploaded-model latency p95 by model", "type": "timeseries", "gridPos": {"x": 0, "y": 45, "w": 12, "h": 8},
+      "description": "Uploaded-model p95 only (filtered). Compare against the built-in p95 above during a burst. Yellow ≥100 ms, red ≥500 ms.",
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "targets": [{"expr": "histogram_quantile(0.95, sum(rate(nebula_model_request_duration_seconds_bucket{tenant=~\"$tenant\", model=~\"$model\"}[1m])) by (le, tenant, model, version))", "legendFormat": "{{tenant}} / {{model}} / {{version}} p95"}],
+      "fieldConfig": {"defaults": {"unit": "s", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "yellow", "value": 0.1}, {"color": "red", "value": 0.5}]}}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
+    },
+    {
+      "id": 14, "title": "Uploaded-model cache outcomes", "type": "timeseries", "gridPos": {"x": 12, "y": 45, "w": 12, "h": 8},
+      "description": "Uploaded-model cache hits vs misses (result label). Simulated traffic reusing features should grow the hit line — point this out live.",
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "targets": [
+        {"expr": "sum(rate(nebula_model_cache_total{tenant=~\"$tenant\", model=~\"$model\", result=\"hit\"}[1m])) by (tenant, model, version)", "legendFormat": "{{tenant}} / {{model}} / {{version}} hit"},
+        {"expr": "sum(rate(nebula_model_cache_total{tenant=~\"$tenant\", model=~\"$model\", result=\"miss\"}[1m])) by (tenant, model, version)", "legendFormat": "{{tenant}} / {{model}} / {{version}} miss"}
+      ],
+      "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
+    },
+    {
+      "id": 17, "title": "Predicted CPU (forecast)", "type": "timeseries", "gridPos": {"x": 0, "y": 53, "w": 12, "h": 8},
+      "description": "Last forecast CPU from /predict (nebula_predicted_cpu). Yellow at the 0.70 target utilization, red ≥0.9. This drives the advisory replica count on Render; on kind the HPA acts on real CPU instead.",
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "targets": [{"expr": "nebula_predicted_cpu", "legendFormat": "predicted cpu"}],
+      "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1, "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "yellow", "value": 0.7}, {"color": "red", "value": 0.9}]}}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
+    },
+    {
+      "id": 18, "title": "Scaling recommendations by action", "type": "timeseries", "gridPos": {"x": 12, "y": 53, "w": 12, "h": 8},
+      "description": "scale_up / hold / scale_down advice per /predict. Demo line: heavy CPU features flip hold → scale_up. On Render this is advice only; on kind the HPA is the real autoscaler.",
+      "datasource": {"type": "prometheus", "uid": "${DS_PROMETHEUS}"},
+      "targets": [{"expr": "sum(rate(nebula_scaling_recommendations_total[5m])) by (action)", "legendFormat": "{{action}}"}],
+      "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []},
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}}
     }
   ]
 }

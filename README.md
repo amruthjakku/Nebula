@@ -178,6 +178,45 @@ docker compose up
 # Grafana at http://localhost:3000
 ```
 
+### Developer quickstart (self-serve)
+
+No admin-issued key needed: register, mint your own key, upload a model, predict, then watch Grafana. Rules: username ≥3 chars, password ≥6 chars.
+
+```bash
+export BASE=http://localhost:8000          # your Render URL / localhost:8000
+export USERNAME=demo_user PASSWORD=demo-pass-123
+
+# 1) Create account (returns a session token) — or POST /dev/api/login if you already have one
+curl -s -X POST $BASE/dev/api/register -H 'Content-Type: application/json' \
+  -d "{\"username\":\"$USERNAME\",\"password\":\"$PASSWORD\"}"
+export TOKEN=$(curl -s -X POST $BASE/dev/api/login -H 'Content-Type: application/json' \
+  -d "{\"username\":\"$USERNAME\",\"password\":\"$PASSWORD\"}" \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
+
+# 2) Mint an API key (shown once — save it)
+export KEY=$(curl -s -X POST $BASE/dev/api/mint-key -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{}' \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["api_key"])')
+
+# 3) Upload the bundled tiny demo model (easiest).
+#    Your own model: POST /dev/api/models as multipart, e.g.
+#    curl -F name=my-model -F file=@model.joblib -H "Authorization: Bearer $TOKEN" $BASE/dev/api/models
+export MODEL_ID=$(curl -s -X POST $BASE/dev/api/models/demo -H "Authorization: Bearer $TOKEN" \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["id"])')
+
+# 4) Predict the uploaded model (model_id in the body; or X-Model-Id header)
+curl -s -X POST $BASE/predict -H "X-API-Key: $KEY" -H 'Content-Type: application/json' \
+  -d "{\"model_id\": $MODEL_ID, \"features\": [0.42, 0.55, 0.61, 0.48]}"
+
+# 5) Simulate traffic, then open Grafana filtered to your tenant/model
+curl -s -X POST $BASE/dev/api/models/$MODEL_ID/traffic -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"total_requests": 120, "duration_seconds": 30}'
+export GRAFANA_BASE=http://localhost:3000  # Grafana on compose; on Render use your Grafana URL
+echo "$GRAFANA_BASE/d/nebula?var-tenant=$USERNAME&var-model=tiny-cpu-demo"
+```
+
+The demo model is named `tiny-cpu-demo`; for your own upload use its `name`. The tenant label is your username (minted keys are named `user:<username>`), so the Grafana *Uploaded-model* panels light up under that filter.
+
 ### Deploy to Kubernetes
 
 ```bash
@@ -204,7 +243,14 @@ The CI `deploy` job is opt-in: set the `ENABLE_K8S_DEPLOY` repository variable t
 | `POST` | `/models/activate` | Switch active model version |
 | `GET` | `/metrics` | Prometheus metrics |
 | `GET` | `/admin` | Admin dashboard UI (manage & monitor everything) |
-| `GET` | `/dev` | Developer dashboard UI (one key: usage, quota, predictions, quality) |
+| `GET` | `/dev` | Developer dashboard UI (self-register/login, mint key, upload models, usage, quality) |
+| `POST` | `/dev/api/register` | Create a developer account (username ≥3, password ≥6); returns a Bearer session token |
+| `POST` | `/dev/api/login` | Log in with username/password; returns a Bearer session token |
+| `POST` | `/dev/api/mint-key` | Mint your own `nbl_…` API key (Bearer token or existing key); raw key shown once |
+| `POST` | `/dev/api/models` | Upload a model file (multipart `name` + `file`) |
+| `POST` | `/dev/api/models/demo` | Clone the bundled `tiny-cpu-demo` model under your account |
+| `POST` | `/dev/api/models/{id}/predict` | Predict with an uploaded model via the portal API |
+| `POST`/`GET` | `/dev/api/models/{id}/traffic` | Start / poll simulated traffic against an uploaded model |
 | `GET` | `/dev/api/me` | Key identity, quota used this minute, own prediction totals |
 | `GET` | `/dev/api/predictions` | Predictions made with the caller's key only |
 | `GET` | `/dev/api/usage` | Hourly request counts for the caller's key |
@@ -229,7 +275,7 @@ The CI `deploy` job is opt-in: set the `ENABLE_K8S_DEPLOY` repository variable t
 
 The admin UI (`/admin`) shows system status cards, live activity charts, model quality/lineage, retraining, canary controls, artifact backup, log cleanup, API-key management, model activation/rollback, cache flush, and recent predictions + metrics.
 
-The developer UI (`/dev`) is scoped to a single tenant key: the key holder signs in with `nbl_…` (kept in `sessionStorage` for the tab) and sees their minute quota with consumption, total/24h predictions, cache hits, average latency, their own accuracy from feedback, hourly usage, live model quality/drift, and only their own recent predictions. Dashboard reads do not consume inference quota, and an admin key is rejected so the two views stay separate. When `ACTIVATE_API_KEY` is set, admin data and mutating endpoints accept either the `X-API-Key` header or an HttpOnly session cookie from `/admin/api/login`; the dashboard signs in once instead of storing the key in the browser.
+The developer UI (`/dev`) is self-serve: register or log in with a username/password (no admin-issued key needed), mint your own `nbl_…` API key from the portal, then upload a model (or use the bundled demo model), predict, and simulate traffic. A signed-in developer sees their minute quota with consumption, total/24h predictions, cache hits, average latency, their own accuracy from feedback, hourly usage, live model quality/drift, and only their own recent predictions — plus a *View in Grafana* link filtered to their tenant/model. An existing tenant key (`X-API-Key`) also works for the same endpoints; dashboard reads do not consume inference quota, and an admin identity is rejected so the two views stay separate. When `ACTIVATE_API_KEY` is set, admin data and mutating endpoints accept either the `X-API-Key` header or an HttpOnly session cookie from `/admin/api/login`; the dashboard signs in once instead of storing the key in the browser.
 
 ### Access control and model quality
 
@@ -260,12 +306,15 @@ The developer UI (`/dev`) is scoped to a single tenant key: the key holder signs
 
 ### Grafana Dashboard Panels
 
+- How-to-demo panel (portal upload → simulate traffic → watch the burst; Render scaling advice vs kind HPA)
 - Request Rate (RPS)
 - Latency p50 / p95 / p99
-- Cache Hit Ratio
-- Prediction Distribution by Model Version
-- Pod CPU / Memory Usage
-- HPA Replica Count
+- Model accuracy, feature drift, quality alerts
+- Predictions by Model Version, Cache Hits vs Misses + Hit Ratio
+- Feedback rate, confidence distribution, process CPU / memory
+- Requests by endpoint
+- Uploaded-model panels (filterable by Tenant/Model): request rate, latency p95, cache outcomes
+- Predicted CPU forecast + scaling recommendations by action (advisory on Render; the Helm HPA is the real autoscaler on Kubernetes)
 
 ---
 

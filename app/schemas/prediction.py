@@ -25,6 +25,10 @@ class PredictionRequest(BaseModel):
         le=1000,
         description="Replicas currently serving this workload (for the scaling advice).",
     )
+    model_id: int | None = Field(
+        default=None,
+        description="Uploaded-model id (developer portal). Overrides built-in routing.",
+    )
 
     @field_validator("features")
     @classmethod
@@ -59,6 +63,9 @@ class PredictionResponse(BaseModel):
     canary: bool = Field(default=False, description="Served by the canary version.")
     forecast: Forecast | None = Field(
         default=None, description="Numeric CPU forecast + advisory replica count."
+    )
+    model_id: int | None = Field(
+        default=None, description="Uploaded-model id when served by a portal model."
     )
 
 
