@@ -176,7 +176,19 @@ function authHeaders() {
   return {};
 }
 
-// Friendly error text from the API: prefer the JSON `detail` field when present.
+// Friendly error text from the API: prefer the JSON `detail` field; turn
+// FastAPI validation arrays into short field messages instead of raw JSON.
+function formatValidation(errors) {
+  return errors.map(e => {
+    const field = (e.loc || []).filter(x => x !== 'body').join('.') || 'input';
+    if (e.type === 'string_too_short') return `${field} must be at least ${e.ctx?.min_length ?? '?'} characters`;
+    if (e.type === 'string_too_long') return `${field} must be at most ${e.ctx?.max_length ?? '?'} characters`;
+    if (e.type === 'missing') return `${field} is required`;
+    if (e.type === 'int_parsing') return `${field} must be a whole number`;
+    return `${field}: ${e.msg || 'invalid value'}`;
+  }).join(' · ');
+}
+
 async function errorMessage(res) {
   const text = await res.text().catch(() => '');
   if (text) {
@@ -184,6 +196,7 @@ async function errorMessage(res) {
       const data = JSON.parse(text);
       const detail = data.detail ?? data.message ?? data.error;
       if (typeof detail === 'string' && detail.trim()) return detail;
+      if (Array.isArray(detail)) return formatValidation(detail);
       if (detail != null) return JSON.stringify(detail);
     } catch { /* not JSON — fall through to raw text */ }
     return text;
@@ -349,6 +362,10 @@ async function accountCall(path, verb) {
   const username = $('#username').value.trim();
   const password = $('#password').value;
   if (!username || !password) { $('#err').textContent = 'Enter a username and password'; return null; }
+  if (path.endsWith('/register')) {
+    if (username.length < 3) { $('#err').textContent = 'Username must be at least 3 characters'; return null; }
+    if (password.length < 6) { $('#err').textContent = 'Password must be at least 6 characters'; return null; }
+  }
   $('#err').textContent = '';
   const res = await fetch(path, {
     method: 'POST',

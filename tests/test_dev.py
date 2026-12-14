@@ -17,6 +17,7 @@ async def test_dev_page_served(client):
     assert "Sign in with your API key" not in resp.text
     assert "Create account" in resp.text
     assert "/dev/api/register" in resp.text
+    assert "formatValidation" in resp.text  # friendly 422 messages, not raw JSON
 
 
 async def test_dev_requires_key(client):
