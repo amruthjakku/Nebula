@@ -82,6 +82,13 @@
   .model-actions .row + .row { margin-top:6px; }
   .traffic-progress { height:4px; margin-top:6px; max-width:260px; background:#0f172a; border:1px solid var(--line); border-radius:999px; overflow:hidden; }
   .traffic-progress-bar { height:100%; width:0%; background:var(--blue); border-radius:999px; transition:width .3s ease; }
+  .template-card { border:1px solid var(--blue); border-radius:12px; padding:14px 16px; margin:12px 0 14px;
+                   background:linear-gradient(135deg, rgba(37,99,235,.22), rgba(56,189,248,.08) 55%, var(--panel-2));
+                   box-shadow:0 0 0 1px rgba(56,189,248,.25), var(--shadow); }
+  .template-card h3 { margin:0 0 4px; font-size:14px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .template-card p { margin:0 0 10px; color:var(--muted); font-size:13px; }
+  #template-status { margin:8px 0 0; min-height:18px; color:var(--text); }
+  tr.row-highlight td { background:rgba(34,197,94,.16) !important; }
   input[type="file"] { max-width:260px; color:var(--muted); }
   @media (max-width:640px) {
     header { padding:12px 14px; }
@@ -127,7 +134,7 @@
     <ol class="steps" aria-label="Getting started">
       <li><span><strong>Create account</strong> — pick a username and password, then log in.</span></li>
       <li><span><strong>Mint API key</strong> — generate a key below for calling the API.</span></li>
-      <li><span><strong>Upload model &amp; simulate traffic</strong> — upload a model (or use the sample) and try predictions.</span></li>
+      <li><span><strong>Upload model &amp; simulate traffic</strong> — deploy the demo model (or upload your own) and try predictions.</span></li>
     </ol>
     <form id="userloginform" class="row">
       <label class="sr-only" for="username">Username</label>
@@ -159,7 +166,13 @@
   <div id="dash">
     <section class="panel" id="models-panel">
       <h2>My models</h2>
-      <p class="sub" style="margin-top:0">Upload a trained model file (.joblib, .pkl, .pickle), or use the bundled sample model to try predictions and simulated traffic.</p>
+      <p class="sub" style="margin-top:0">Deploy the template model in one click, or upload your own trained model file (.joblib, .pkl, .pickle) below.</p>
+      <div class="template-card" id="template-card">
+        <h3>Tiny CPU-band demo model <span class="badge on">Template model</span></h3>
+        <p>Predicts CPU band (low / medium / high) from 4 lag features — e.g. <code>0.42,0.55,0.61,0.48</code>.</p>
+        <button id="deploy-demo" type="button">Deploy demo model</button>
+        <p class="sub" id="template-status" aria-live="polite"></p>
+      </div>
       <form id="model-upload-form" class="row">
         <label class="sr-only" for="model-name">Model name</label>
         <input id="model-name" name="name" type="text" placeholder="Model name" size="20" autocomplete="off" aria-label="Model name">
@@ -168,13 +181,12 @@
         <label class="sr-only" for="model-accuracy">Accuracy (optional)</label>
         <input id="model-accuracy" name="accuracy" type="text" placeholder="Accuracy (optional)" size="16" autocomplete="off" aria-label="Accuracy (optional)">
         <button id="model-upload-btn" type="submit">Upload model</button>
-        <button id="use-sample" type="button" class="secondary">Use sample model</button>
       </form>
       <p class="sub" id="models-status" style="margin-top:8px" aria-live="polite"></p>
       <div class="table-wrap" tabindex="0" aria-label="My models table, scroll horizontally if needed">
         <table id="models-table">
           <thead><tr><th>Name</th><th>Version</th><th>Status</th><th>Features</th><th>Accuracy</th><th>Created</th><th>Actions</th></tr></thead>
-          <tbody id="models-body"><tr><td colspan="7" class="muted">No models yet — upload one or use the sample model.</td></tr></tbody>
+          <tbody id="models-body"><tr><td colspan="7" class="muted">No models yet — deploy the demo model above or upload one.</td></tr></tbody>
         </table>
       </div>
     </section>
@@ -326,9 +338,11 @@ function signOut(reload = true) {
   trafficTimers = {};
   trafficTotals = {};
   const modelsBody = $('#models-body');
-  if (modelsBody) modelsBody.innerHTML = '<tr><td colspan="7" class="muted">No models yet — upload one or use the sample model.</td></tr>';
+  if (modelsBody) modelsBody.innerHTML = '<tr><td colspan="7" class="muted">No models yet — deploy the demo model above or upload one.</td></tr>';
   const modelsStatus = $('#models-status');
   if (modelsStatus) modelsStatus.textContent = '';
+  const templateStatus = $('#template-status');
+  if (templateStatus) templateStatus.textContent = '';
   $('#password').value = '';
   $('#mintedkey').textContent = '';
   $('#mint-meta').textContent = '';
@@ -366,6 +380,28 @@ function findModelEl(cls, id) {
   return null;
 }
 
+function highlightModelRow(model) {
+  let row = null;
+  if (model && model.id != null) {
+    const inp = findModelEl('predict-input', model.id);
+    if (inp) row = inp.closest ? inp.closest('tr') : null;
+  }
+  if (!row && model && model.name) {
+    document.querySelectorAll('#models-body tr').forEach(tr => {
+      if (!row && tr.cells && tr.cells[0] && tr.cells[0].textContent.trim() === String(model.name)) row = tr;
+    });
+  }
+  if (row) {
+    row.classList.add('row-highlight');
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    try {
+      const inp = row.querySelector('.predict-input');
+      if (inp) inp.focus({ preventScroll: true });
+    } catch { /* focus is best-effort */ }
+  }
+  return row;
+}
+
 function grafanaLink(m) {
   const base = currentMe && currentMe.grafana_url_base;
   if (!base) return '';
@@ -378,7 +414,7 @@ function renderModels(models, preserved = {}) {
   const body = $('#models-body');
   if (!body) return;
   if (!models || !models.length) {
-    body.innerHTML = '<tr><td colspan="7" class="muted">No models yet — upload one or use the sample model.</td></tr>';
+    body.innerHTML = '<tr><td colspan="7" class="muted">No models yet — deploy the demo model above or upload one.</td></tr>';
     return;
   }
   body.innerHTML = models.map(m => {
@@ -712,21 +748,27 @@ $('#model-upload-form').addEventListener('submit', async e => {
   }
 });
 
-$('#use-sample').addEventListener('click', async () => {
+$('#deploy-demo').addEventListener('click', async () => {
   const status = $('#models-status');
-  const btn = $('#use-sample');
+  const tStatus = $('#template-status');
+  const btn = $('#deploy-demo');
   $('#err').textContent = '';
-  if (status) status.textContent = 'Creating sample model…';
-  if (btn) btn.disabled = true;
+  if (tStatus) tStatus.textContent = 'Deploying…';
+  if (status) status.textContent = 'Deploying demo model…';
+  if (btn) { btn.disabled = true; btn.textContent = 'Deploying…'; }
   try {
     const model = await api('/dev/api/models/demo', { method: 'POST' });
     await loadModels();
-    if (status) status.textContent = `Sample model ready: ${model.name || 'sample'}${model.version ? ' v' + model.version : ''}`;
+    highlightModelRow(model);
+    const msg = `Demo model deployed: ${model.name || 'demo model'}${model.version ? ' v' + model.version : ''} — Test it below, simulate traffic, or open Grafana.`;
+    if (tStatus) tStatus.textContent = msg;
+    if (status) status.textContent = msg;
   } catch (err) {
     $('#err').textContent = err.message;
+    if (tStatus) tStatus.textContent = err.message;
     if (status) status.textContent = err.message;
   } finally {
-    if (btn) btn.disabled = false;
+    if (btn) { btn.disabled = false; btn.textContent = 'Deploy demo model'; }
   }
 });
 

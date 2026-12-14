@@ -530,7 +530,11 @@ async def clone_demo_model(
         )
     storage_key = secrets.token_hex(8)
     try:
-        path, meta = _store(request).clone_demo(storage_key, demo_path)
+        path, meta = _store(request).clone_demo(
+            storage_key,
+            demo_path,
+            csv_path=getattr(settings, "retrain_dataset_path", None),
+        )
     except FileNotFoundError as exc:
         raise HTTPException(
             status_code=404,
