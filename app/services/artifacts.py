@@ -34,8 +34,11 @@ def _local_versions(registry: ModelRegistry) -> dict[str, tuple[Path, dict]]:
     return out
 
 
-async def backup_artifacts(registry: ModelRegistry, store) -> dict:
+async def backup_artifacts(registry: ModelRegistry, store, enabled: bool = True) -> dict:
     """Upload every locally present artifact into the database store."""
+    if not enabled:
+        logger.info("Artifact backup disabled by ARTIFACT_BACKUP_ENABLED")
+        return {"backed_up": [], "skipped": "artifact backup disabled"}
     saved: list[str] = []
     for version, (artifact, meta) in _local_versions(registry).items():
         content = artifact.read_bytes()

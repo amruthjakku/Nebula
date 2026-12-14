@@ -188,7 +188,7 @@ async def retrain(app, *, reason: str = "admin", force: bool = False) -> dict:
     # Persist the candidate's bundle so it survives a redeploy even when it is
     # not promoted (it can be activated later).
     try:
-        await backup_artifacts(registry, store)
+        await backup_artifacts(registry, store, enabled=settings.artifact_backup_enabled)
     except Exception:
         logger.warning("Artifact backup after retrain failed", exc_info=True)
 

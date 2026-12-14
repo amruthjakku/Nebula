@@ -15,3 +15,11 @@ async def test_backup_then_restore_into_empty_dir(artifacts_dir, tmp_path):
     restored = await restore_artifacts(destination, store)
     assert {"v1", "v2"} <= set(restored["restored"])
     assert destination.get_loader("v2").is_loaded
+
+
+async def test_backup_disabled_is_a_noop(artifacts_dir):
+    store = NoopLogger()
+    source = ModelRegistry(artifacts_dir)
+    result = await backup_artifacts(source, store, enabled=False)
+    assert result["backed_up"] == []
+    assert result["skipped"] == "artifact backup disabled"

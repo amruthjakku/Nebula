@@ -297,7 +297,9 @@ async def artifacts_backup(
     _require_admin(request, x_api_key, settings)
     try:
         return await backup_artifacts(
-            request.app.state.registry, request.app.state.prediction_logger
+            request.app.state.registry,
+            request.app.state.prediction_logger,
+            enabled=settings.artifact_backup_enabled,
         )
     except Exception as exc:
         logger.warning("Artifact backup failed", exc_info=True)

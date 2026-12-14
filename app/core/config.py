@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     # PostgreSQL prediction log. Empty disables logging (no-op logger).
     postgres_dsn: str = ""
 
+    # Mirror model bundles into PostgreSQL (model_artifacts BYTEA). Disabled
+    # where large binary writes destabilize the database: free Render Postgres
+    # restarts under the artifact write, so production runs with it off and
+    # artifacts stay on the (ephemeral) container disk.
+    artifact_backup_enabled: bool = True
+
     # If set, admin endpoints and POST /models/activate require X-API-Key.
     activate_api_key: str = ""
     # When true, prediction endpoints require a registered API key even if

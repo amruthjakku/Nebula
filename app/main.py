@@ -76,7 +76,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Mirror bundled models into the durable store so a redeploy can
         # restore exactly what was serving.
         try:
-            await backup_artifacts(app.state.registry, app.state.prediction_logger)
+            await backup_artifacts(
+                app.state.registry,
+                app.state.prediction_logger,
+                enabled=settings.artifact_backup_enabled,
+            )
         except Exception:
             logging.getLogger(__name__).warning("Artifact backup failed", exc_info=True)
 

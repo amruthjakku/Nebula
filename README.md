@@ -233,7 +233,7 @@ The admin UI (`/admin`) shows system status cards, live activity charts, model q
 - `POST /admin/api/retrain` (or `RETRAIN_INTERVAL_SECONDS`) trains on labelled predictions plus the base dataset and promotes only when held-out accuracy beats the active version. Every run is recorded in `retrain_runs` with its dataset hash.
 - Canary releases route a percentage of traffic to a candidate; the quality loop pulls the canary automatically once it has `CANARY_MIN_FEEDBACK` labels and misses the accuracy threshold.
 - `/predict` returns `forecast.predicted_cpu` (probability-weighted from the load bands), a trend, and `scale_up` / `hold` / `scale_down` advice with a recommended replica count for `TARGET_CPU_UTILIZATION`.
-- Model bundles are mirrored to PostgreSQL (`model_artifacts`) at boot and after retraining, then restored when the ephemeral container filesystem loses them.
+- Model bundles are mirrored to PostgreSQL (`model_artifacts`) at boot and after retraining, then restored when the ephemeral container filesystem loses them. Set `ARTIFACT_BACKUP_ENABLED=false` on hosts whose database cannot take the binary write (the free Render Postgres restarts under it); the API then reports `{"backed_up": [], "skipped": "artifact backup disabled"}` instead of failing.
 - Train on real data with `python model/train.py --dataset data.csv` (header row, numeric features, label last). Lineage (dataset hash, params, baseline) is written to `meta.json` and synced to PostgreSQL. Datasets are validated (row count, finite features, at least two classes) before fitting.
 
 ---
