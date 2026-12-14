@@ -11,5 +11,9 @@ spec:
       targetPort: {{ .Values.service.targetPort }}
       protocol: TCP
       name: http
+  # The bundled Postgres/Redis StatefulSets share the name/instance labels, so
+  # the service must also select the app component or it routes port 80 at
+  # database pods that never listen on 8000.
   selector:
     {{- include "nebula.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: app

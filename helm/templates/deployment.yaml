@@ -17,6 +17,7 @@ spec:
         {{- end }}
       labels:
         {{- include "nebula.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: app
     spec:
       containers:
         - name: app
